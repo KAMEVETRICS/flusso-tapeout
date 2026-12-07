@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { HMEM } from "../../vendor/meterless/hmem/index";
 import type { WorldModel } from "../../vendor/meterless/world-model/index";
+import { numbersIn, wholeNumbers } from "../numbers";
 import type { FactSheet } from "../schemas";
 import { recallForCampaign } from "./brand-memory-engine";
 import type { RecalledMemory } from "./brand-memory-engine";
@@ -31,8 +32,11 @@ export type AgentInput = {
   runId: string;
   mode: AgentPlan["mode"];
   provider: string;
-  brief: { brand: string; goal: string; audience: string; platforms: string[] };
+  brief: { brand: string; goal: string; audience: string; platforms: string[]; deliveryNotes?: string };
   domain: string;
+  // The campaigns whose history the evidence tools may read (the run's workspace's own); empty
+  // reads no history.
+  campaignIds: readonly string[];
   factSheet: FactSheet;
   sourceUrls: Record<string, string>;
 };
@@ -93,19 +97,6 @@ export function buildEvidenceIndex(world: WorldContext, memories: RecalledMemory
     }
   }
   return index;
-}
-
-// Numbers a decision asserts, ignoring the digits inside evidence IDs it may mention inline.
-function numbersIn(text: string) {
-  // Models also write fact IDs without their prefix ("fact-48").
-  const withoutIds = text.replace(/\b[a-z_]+#\d+|\bfact:[\w-]+|\bfact-\d+|\bmem-\d+|\bworld:[\w-]+/gi, " ");
-  return [...new Set(wholeNumbers(withoutIds))];
-}
-
-// Every whole number in a text, normalised ("1,500" and "1500.0" are both "1500"), so "500"
-// is never supported by the "1500" inside a longer number.
-function wholeNumbers(text: string) {
-  return (text.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((raw) => String(Number(raw.replace(/,/g, ""))));
 }
 
 // Code-side verification. A decision stands only on citations that exist, of a kind its decision
@@ -210,7 +201,7 @@ export async function planCampaignEvidence(input: AgentInput, deps: AgentDeps): 
 
   // Act: run the chosen tools through Zetaris. A failing tool is reported to the model as a
   // failure, never as an empty result.
-  const ctx = { domain: input.domain, brand: input.brief.brand, runTag: input.runId, now: now() };
+  const ctx = { domain: input.domain, brand: input.brief.brand, runTag: input.runId, now: now(), campaignIds: input.campaignIds ?? [] };
   const results = await mapLimited(calls, TOOL_CONCURRENCY, async (call): Promise<ToolResult> => {
     try {
       const result = await runEvidenceTool(deps.zetaris, { tool: call.tool as ToolName, terms: call.terms }, ctx);

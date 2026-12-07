@@ -1,4 +1,5 @@
 import type OpenAI from "openai";
+import { APIError } from "openai";
 import { z } from "zod";
 import {
   ArticleContentSchema,
@@ -42,14 +43,16 @@ import {
   editorialMixFor,
   findRepeatedHooks,
   inspectEditorialAssets,
-  matchAssetsToDrafts
+  blockingIssues,
+  matchAssetsToDrafts,
+  type EditorialIssue
 } from "./editorial-policy";
-import { isEvidenceSource, normalizeGeneratedClaims, summarizeProof } from "./proof";
+import { isEvidenceSource, normalizeGeneratedClaims, summarizeProof, withoutCorrectnessChecks } from "./proof";
 import { noteSource } from "./source-ingestion";
 import { campaignProductionScope } from "./campaign-scope";
 import type { DiscoveryModel, DiscoveryResult } from "./discovery";
 import { isNonprofit, type FactContext, type GeneratedFact } from "./fact-sheet";
-import { plainText, splitIntoSections, type SourceSection } from "./sections";
+import { plainText, sectionContaining, splitIntoSections, type SourceSection } from "./sections";
 import { normalizeForMatch } from "./text-match";
 import type { BriefInference } from "./discovery-helpers";
 import {
@@ -59,19 +62,24 @@ import {
   MAX_LOCAL_VERIFIED_CLAIMS,
   MAX_WEB_VERIFIED_CLAIMS,
   verificationTargets,
-  type EvidenceDocument
+  type EvidenceDocument,
+  type WebVerificationResult
 } from "./web-verification";
 import { decisionsForPrompt } from "./agent/prompt";
 import type { AgentPlan } from "./agent/schemas";
 import { keepPlannedAssets } from "./asset-trim";
-import { textProvider } from "./model-provider";
+import { textProvider, type TextProvider } from "./model-provider";
 import { completeStructured, OutputTruncatedError } from "./openrouter";
+import { EDITORIAL_REPAIR_RULES, EditorialRepairError, mergeEditorialRepairs } from "./editorial-repair";
+import { expandShortArticles } from "./editorial-article-expansion";
 import { applyHookReview, MAX_STRATEGY_WORDS, normalizeStrategy } from "./strategy";
 import { normalizeContentItems, unrenderedItems } from "./content-items";
 import { assignAssetsToDays } from "./calendar-mapping";
-import { buildRepairUnits, combinePostRepairs, type PostRepair, type PostRepairOutcome, type RepairUnit } from "./claim-repair";
+import { CHANGING_DETAIL } from "./time-sensitive";
+import { deliveryNotesInstruction } from "./delivery-notes";
+import { asRemovals, buildRepairUnits, ClaimRepairError, combinePostRepairs, foldRepeatedReplacements, linkPostsSaying, repairedPost, type PostRepair, type PostRepairOutcome, type RepairUnit } from "./claim-repair";
 
-const BriefInferenceSchema = z.object({
+export const BriefInferenceSchema = z.object({
   brand: z.string(),
   industry: z.string(),
   audience: z.string(),
@@ -81,7 +89,7 @@ const BriefInferenceSchema = z.object({
 
 const MAX_FACTS_PER_SOURCE = 12;
 
-const FactExtractionSchema = z.object({
+export const FactExtractionSchema = z.object({
   facts: z.array(z.object({
     category: FactCategorySchema,
     statement: z.string(),
@@ -92,7 +100,7 @@ const FactExtractionSchema = z.object({
   })).max(MAX_FACTS_PER_SOURCE)
 });
 
-const WebVerificationSchema = z.object({
+export const WebVerificationSchema = z.object({
   results: z.array(z.object({
     claimId: z.string(),
     verdict: z.enum(["supported", "contradicted", "not-found"]),
@@ -117,7 +125,7 @@ const GeneratedClaimSchema = z.object({
 
 const MAX_ASSUMPTIONS = 5;
 
-const FoundationStageSchema = z.object({
+export const FoundationStageSchema = z.object({
   brandContext: BrandContextSchema.extend({ assumptions: z.array(z.string()).max(MAX_ASSUMPTIONS) }),
   strategy: CampaignStrategySchema.extend({
     outOfScope: z.array(z.string()).max(5),
@@ -128,7 +136,7 @@ const FoundationStageSchema = z.object({
   territories: z.array(ContentTerritorySchema).min(3).max(6)
 });
 
-const ArchitectureStageSchema = z.object({
+export const ArchitectureStageSchema = z.object({
   // Strategy fit is scored by a separate review, not by the writer.
   hooks: z.array(HookSchema.omit({ strategyFit: true, strategyFitReason: true })).min(5).max(12),
   contentSeries: z.array(ContentSeriesSchema).min(1).max(6),
@@ -136,7 +144,8 @@ const ArchitectureStageSchema = z.object({
   platformAdaptations: z.array(PlatformAdaptationSchema).min(1).max(6)
 });
 
-const GeneratedAssetSchema = ContentAssetSchema.omit({ linkedClaims: true }).extend({
+// Claims and the re-read record are added by code, never by the model.
+const GeneratedAssetSchema = ContentAssetSchema.omit({ linkedClaims: true, rereadHash: true }).extend({
   editorialMode: EditorialModeSchema,
   contentFormat: ContentFormatSchema,
   threadPosts: z.array(z.string()),
@@ -146,18 +155,18 @@ const GeneratedAssetSchema = ContentAssetSchema.omit({ linkedClaims: true }).ext
   visualBriefId: z.string()
 });
 
-const ExecutionStageSchema = z.object({
+export const ExecutionStageSchema = z.object({
   calendar: z.array(CalendarItemSchema).min(7).max(30),
   assets: z.array(GeneratedAssetSchema).min(5).max(30)
 });
 
-const EditorialStageSchema = z.object({
+export const EditorialStageSchema = z.object({
   assets: z.array(GeneratedAssetSchema).min(5).max(30),
   visualBriefs: z.array(VisualBriefSchema.omit({ status: true, statusNote: true })).min(2).max(16),
   editorialReport: EditorialReportSchema
 });
 
-const HookReviewSchema = z.object({
+export const HookReviewSchema = z.object({
   reviews: z.array(z.object({
     hookId: z.string(),
     strategyFit: z.number().int().min(1).max(5),
@@ -165,7 +174,7 @@ const HookReviewSchema = z.object({
   }))
 });
 
-const CalendarHookRepairSchema = z.object({
+export const CalendarHookRepairSchema = z.object({
   calendarHooks: z.array(z.object({
     calendarItemId: z.string(),
     hookId: z.string(),
@@ -173,18 +182,18 @@ const CalendarHookRepairSchema = z.object({
   }))
 });
 
-const EditorialAssetRepairSchema = z.object({
+export const EditorialAssetRepairSchema = z.object({
   assetRepairs: z.array(GeneratedAssetSchema).min(1).max(30)
 });
 
-const EditorialArticleRepairSchema = z.object({
+export const EditorialArticleRepairSchema = z.object({
   assetId: z.string(),
   title: z.string(),
   copy: z.string(),
   article: ArticleContentSchema
 });
 
-const GovernanceStageSchema = z.object({
+export const GovernanceStageSchema = z.object({
   claims: z.array(GeneratedClaimSchema).min(1).max(30),
   assetClaimLinks: z.array(z.object({
     assetId: z.string(),
@@ -194,8 +203,9 @@ const GovernanceStageSchema = z.object({
 });
 
 // One post's repair; lib/claim-repair.ts combines the posts.
-const PostRepairSchema = z.object({
+export const PostRepairSchema = z.object({
   assetUpdate: z.object({
+    title: z.string(),
     copy: z.string(),
     threadPosts: z.array(z.string()),
     article: ArticleContentSchema.nullable(),
@@ -218,10 +228,28 @@ const PostRepairSchema = z.object({
     note: z.string(),
     replacementText: z.string().nullable(),
     sourceId: z.string().nullable(),
+    evidenceQuote: z.string().nullable(),
     confidence: z.number().min(0).max(100).nullable()
   }))
 });
 const REPAIR_CONCURRENCY = 3;
+
+// The first model's instructions for listing a campaign's claims (the governance stage).
+export const CLAIM_LIST_INSTRUCTIONS = [
+  "Generate only claims, assetClaimLinks, and productionPlan.",
+  "Audit statements in the supplied assets and visual-brief key messages against the evidence sources.",
+  "Give every claim a claimKind: statistic (numbers or metrics), capability (what the product does or supports), comparison (better, first, only, versus), attribution (named partners, customers, investors, or quotes), time-bound (prices, live values, dates, or facts likely to change).",
+  "Advice, interpretation, metaphors, and calls to action are framing; stated viewpoints are opinion. List them with those kinds; they are reviewed for tone, not fact-checked.",
+  "Promises about what the campaign's own channels will deliver, such as what the newsletter, community, or next post will cover, are framing: the brand commits to them rather than proving them.",
+  "List a visual brief ID in contentUsedIn only when that brief's keyMessage or dataPoints state the claim; a claim in the post's caption or CTA belongs to the asset only.",
+  "Use sequential claim IDs claim-1, claim-2, and so on.",
+  "For a supported, conflict, or time-sensitive claim, set sourceId to the exact source id and evidenceQuote to an exact contiguous passage of 8 to 60 words copied from that source's text. Otherwise mark it unsupported with null sourceId and evidenceQuote.",
+  "When a fact-sheet fact backs a claim, use that fact's sourceId and copy its quote as evidenceQuote.",
+  "Mark contradictions as conflict. Mark a claim as time-sensitive when it gives " + CHANGING_DETAIL + "; not when it only says how something works or where to find such a detail.",
+  "confidence is an integer from 0 to 100.",
+  "For every asset with claims, add an assetClaimLinks entry using exact asset and claim IDs.",
+  "Build a capacity-aware production plan using exact calendar IDs, normalized roles, and honest overload risk."
+].join("\n");
 type FoundationStageOutput = z.infer<typeof FoundationStageSchema>;
 type ArchitectureStageOutput = z.infer<typeof ArchitectureStageSchema>;
 type ExecutionStageOutput = z.infer<typeof ExecutionStageSchema>;
@@ -254,9 +282,21 @@ export type DiscoveredSources = Pick<
   "sources" | "inferredFields" | "brandIdentity" | "factSheet" | "voiceGuide" | "brandMemory"
 > & { agentPlan?: AgentPlan | null };
 
+// "prefer-replace" backs each claim with a quoted source where one supports it and removes it
+// otherwise; "remove" takes every claim out of its posts.
+export type ClaimResolutionMode = "prefer-replace" | "remove";
+
 export interface ContentGenerationProvider extends DiscoveryModel {
   name: string;
   repairUnsupportedClaims(pack: DeliveryPack): Promise<DeliveryPack>;
+  // Rewrites the posts carrying the given claims. Throws ClaimRepairError when no post could be
+  // rewritten, or the provider's own error when the model could not be reached for any post.
+  resolveClaims(pack: DeliveryPack, options: { claimIds: string[]; mode: ClaimResolutionMode }): Promise<DeliveryPack>;
+  // Repairs the given posts' editorial issues once, adding no new facts. Throws EditorialRepairError
+  // when the answer can't be used, and the provider's own error when the model could not be reached.
+  repairEditorialIssues(pack: DeliveryPack, issues: EditorialIssue[]): Promise<DeliveryPack>;
+  // The evidence judge: one verdict per claim, citing only that claim's documents.
+  judgeEvidence(pack: DeliveryPack, claims: Claim[], documents: EvidenceDocument[]): Promise<WebVerificationResult[]>;
   generateCampaignPack(
     brief: ProjectBrief,
     promptRouting: PromptRoutingResult,
@@ -542,7 +582,8 @@ function normalizeEditorialStage(
   execution: ExecutionStageOutput,
   sources: SourceDocument[],
   brief: ProjectBrief,
-  avoidTerms: string[]
+  avoidTerms: string[],
+  afterRepair = false
 ): EditorialStageOutput {
   const draftById = new Map(execution.assets.map((asset) => [asset.id, asset]));
   if (
@@ -586,11 +627,13 @@ function normalizeEditorialStage(
     };
   });
 
-  const issues = inspectEditorialAssets(
+  const found = inspectEditorialAssets(
     assets.map((asset) => ({ ...asset, linkedClaims: [] })),
     brief,
     avoidTerms
   );
+  const issues = blockingIssues(found, afterRepair);
+  if (found.length > issues.length) console.warn("Flusso editorial style issues left after repair: " + found.filter((issue) => issue.soft).map((issue) => issue.assetId + " " + issue.code).join(", ") + ".");
   if (issues.length) {
     throw new Error(
       "Editorial quality gate failed: " +
@@ -740,8 +783,7 @@ export class ModelContentProvider implements ContentGenerationProvider {
   private readonly model: string;
   private readonly client: OpenAI;
 
-  constructor() {
-    const provider = textProvider();
+  constructor(provider: TextProvider = textProvider()) {
     this.name = provider.id;
     this.model = provider.model;
     this.client = provider.client;
@@ -901,7 +943,12 @@ export class ModelContentProvider implements ContentGenerationProvider {
     });
   }
 
-  private async judgeEvidence(pack: DeliveryPack, claims: Claim[], documents: EvidenceDocument[], checkedOn: string) {
+  async judgeEvidence(
+    pack: DeliveryPack,
+    claims: Claim[],
+    documents: EvidenceDocument[],
+    checkedOn: string = new Date().toISOString().slice(0, 10)
+  ): Promise<WebVerificationResult[]> {
     const { results } = await completeStructured(this.client, {
       model: this.model,
       schema: WebVerificationSchema,
@@ -991,20 +1038,29 @@ export class ModelContentProvider implements ContentGenerationProvider {
     pack: DeliveryPack,
     unit: RepairUnit,
     targetClaims: Claim[],
-    validSources: SourceDocument[]
+    validSources: SourceDocument[],
+    toRemove: ReadonlySet<string>
   ): Promise<PostRepair> {
     const asset = pack.assets.find((item) => item.id === unit.assetId);
+    const removals = unit.claimIds.filter((id) => toRemove.has(id));
     return completeStructured(this.client, {
       model: this.model,
       schema: PostRepairSchema,
       name: "post_claim_repair",
       instructions: [
-        "You repair unsupported or conflicting claims in one publish-ready post.",
+        "You repair claims in one publish-ready post that failed the publisher's rule: unsupported, conflicting, or time-sensitive claims.",
         "Use only the supplied fetched evidence sources. Never invent a source, metric, capability, partnership, or guarantee.",
-        "Return the post's complete visible body in assetUpdate: copy, threadPosts, article, slides, and videoScript. Preserve unused structures as [] or null.",
+        "Return the post's title and complete visible body in assetUpdate: title, copy, threadPosts, article, slides, and videoScript. Preserve unused structures as [] or null.",
         "Return one claimResolution for every target claim.",
-        "For action removed, rewrite the body so the assertion is gone and leave that claimId out of assetUpdate.linkedClaims.",
-        "For action replaced-with-supported, write a conservative replacement backed by an exact supplied sourceId, use it in the body, and keep that claimId in assetUpdate.linkedClaims.",
+        removals.length === unit.claimIds.length
+          ? "Use action removed for every claim."
+          : (removals.length ? "Use action removed for " + removals.join(", ") + ". For the other claims, prefer" : "Prefer") +
+            " replaced-with-supported whenever a supplied source states a conservative version of the claim; use removed only when none does.",
+        "A time-sensitive claim gives " + CHANGING_DETAIL + ". Take that detail out of the title and body, and don't give it in other words.",
+        "Taking a claim out removes that assertion only: keep the post's other points and about its length, and keep making its point (what the feature or offer is, how it works, who it is for). A line on where to find the current detail may follow that point, never in place of it.",
+        "For action removed, rewrite the title and body so the assertion is gone from both, and leave that claimId out of assetUpdate.linkedClaims. Set replacementText, sourceId, evidenceQuote, and confidence to null.",
+        "For action replaced-with-supported, write a conservative replacement backed by an exact supplied sourceId, set evidenceQuote to a passage of at least 20 characters copied word for word from that source's text that states the replacement, use the replacement in place of every statement of the old claim in the title and body, and keep that claimId in assetUpdate.linkedClaims. Word the replacement to fit this post; other posts say the same thing in their own words.",
+        "The post's cta is shown separately: never add the CTA to the body.",
         "Return a visualBriefUpdate for every supplied visual brief: rewrite purpose, keyMessage, dataPoints, prompt, and altText so the claim is removed or backed by the replacement source, and keep only supplied source IDs.",
         "Keep every other linked claim ID. Preserve the post's voice, CTA, intent, format, and platform fit with the smallest necessary rewrite."
       ].join("\n"),
@@ -1020,13 +1076,51 @@ export class ModelContentProvider implements ContentGenerationProvider {
     });
   }
 
-  // Repairs each affected post in its own call, three at a time, so one long or failed post does
-  // not block the rest. A claim is marked repaired only when every post carrying it agreed.
+  // Repairs every open unsupported or conflicting claim, preferring replacements.
   async repairUnsupportedClaims(pack: DeliveryPack): Promise<DeliveryPack> {
+    const claimIds = pack.proofReport.claims
+      .filter((claim) => claim.resolutionStatus === "unresolved" && (claim.status === "unsupported" || claim.status === "conflict"))
+      .map((claim) => claim.id);
+    return this.resolveClaims(pack, { claimIds, mode: "prefer-replace" });
+  }
+
+  // Rewrites each post carrying a target claim in its own call, three at a time, so one long or
+  // failed post does not block the rest. A claim is resolved only when every post carrying it was
+  // rewritten and no post still says it.
+  async repairEditorialIssues(pack: DeliveryPack, issues: EditorialIssue[]): Promise<DeliveryPack> {
+    const rejected = new Set(issues.map((issue) => issue.assetId));
+    const rejectedAssets = pack.assets.filter((asset) => rejected.has(asset.id)).map(({ linkedClaims: _linked, rereadHash: _hash, ...asset }) => asset);
+    let output: z.infer<typeof EditorialAssetRepairSchema>;
+    try {
+      output = await completeStructured(this.client, {
+        model: this.model,
+        schema: EditorialAssetRepairSchema,
+        name: "editorial_repair",
+        instructions: EDITORIAL_POLICY + "\n" + EDITORIAL_REPAIR_RULES + (pack.voiceGuide
+          ? "\n\nBrand voice guide (JSON). Write in this voice; never use avoidTerms in client-facing text:\n" + JSON.stringify(pack.voiceGuide)
+          : ""),
+        input: {
+          projectBrief: pack.brief,
+          rejectedAssets,
+          qualityGateFeedback: issues.map((issue) => issue.assetId + " " + issue.message).join(" "),
+          // What a gutted post may be rebuilt from: the campaign's statements a source backs.
+          supportedStatements: pack.proofReport.claims
+            .filter((claim) => claim.status === "supported" && !(claim.resolutionStatus === "repaired" && claim.repairAction === "removed"))
+            .map((claim) => claim.text)
+        },
+        maxTokens: Math.max(8000, rejectedAssets.length * 1800)
+      });
+    } catch (error) {
+      if (error instanceof APIError) throw error;
+      throw new EditorialRepairError(error instanceof Error ? error.message : String(error));
+    }
+    return DeliveryPackSchema.parse({ ...pack, assets: mergeEditorialRepairs(pack.assets, output.assetRepairs, rejected) });
+  }
+
+  async resolveClaims(pack: DeliveryPack, options: { claimIds: string[]; mode: ClaimResolutionMode }): Promise<DeliveryPack> {
+    const wanted = new Set(options.claimIds);
     const targetClaims = pack.proofReport.claims.filter(
-      (claim) =>
-        claim.resolutionStatus === "unresolved" &&
-        (claim.status === "unsupported" || claim.status === "conflict")
+      (claim) => wanted.has(claim.id) && !(claim.resolutionStatus === "repaired" && claim.repairAction === "removed")
     );
     if (!targetClaims.length) return pack;
 
@@ -1046,29 +1140,38 @@ export class ModelContentProvider implements ContentGenerationProvider {
     }
     const validSources = evidenceSources.filter(isEvidenceSource);
     const sourceById = new Map(validSources.map((source) => [source.id, source]));
-    const units = buildRepairUnits(targetClaims, pack.assets, pack.visualBriefs);
+    const posts = linkPostsSaying(targetClaims, pack.assets);
+    const units = buildRepairUnits(targetClaims, posts, pack.visualBriefs);
     const carried = new Set(units.flatMap((unit) => unit.claimIds));
+    // A time-sensitive claim already has its source: in other words it would be just as time-sensitive.
+    const toRemove = new Set(targetClaims.filter((claim) => options.mode === "remove" || claim.status === "time-sensitive").map((claim) => claim.id));
 
     const outcomes: PostRepairOutcome[] = [];
+    const providerErrors: APIError[] = [];
     let next = 0;
     const worker = async () => {
       while (next < units.length) {
         const unit = units[next];
         next += 1;
         try {
-          outcomes.push({ unit, repair: await this.repairPost(pack, unit, targetClaims, validSources) });
+          const repair = await this.repairPost({ ...pack, assets: posts }, unit, targetClaims, validSources, toRemove);
+          outcomes.push({ unit, repair: asRemovals(repair, toRemove) });
         } catch (error) {
+          if (error instanceof APIError) providerErrors.push(error);
           outcomes.push({ unit, error: error instanceof Error ? error.message : String(error) });
         }
       }
     };
     await Promise.all(Array.from({ length: Math.min(REPAIR_CONCURRENCY, units.length) }, worker));
 
-    const { appliedRepairs, resolutions, failures } = combinePostRepairs(targetClaims, outcomes, new Set(sourceById.keys()));
+    const sourceText = new Map(validSources.map((source) => [source.id, source.extractedText]));
+    const { appliedRepairs, resolutions, failures } = combinePostRepairs(targetClaims, outcomes, sourceText, posts);
     if (failures.length) console.warn("Flusso claim repair: " + failures.join(" | "));
     const unlinked = targetClaims.filter((claim) => !carried.has(claim.id)).map((claim) => claim.id);
     if (!resolutions.size && !unlinked.length) {
-      throw new Error("no post could be repaired (" + failures.slice(0, 3).join("; ") + ")");
+      // The model could not be reached: report that, so the caller can run the repair again later.
+      if (providerErrors.length) throw providerErrors[0];
+      throw new ClaimRepairError(failures);
     }
 
     const repairedAt = new Date().toISOString();
@@ -1079,7 +1182,7 @@ export class ModelContentProvider implements ContentGenerationProvider {
           ...claim,
           resolutionStatus: "repaired" as const,
           repairAction: "removed" as const,
-          repairNote: "Claim is not linked to any publishable asset and is not present in content.",
+          repairNote: "No post is linked to this claim or says it in the same words.",
           repairedAt
         };
       }
@@ -1088,13 +1191,24 @@ export class ModelContentProvider implements ContentGenerationProvider {
       if (resolution.action === "removed") {
         return { ...claim, resolutionStatus: "repaired" as const, repairAction: "removed" as const, repairNote: resolution.note, repairedAt };
       }
-      const source = sourceById.get(resolution.sourceId as string);
+      // combinePostRepairs accepted it, so the source exists and contains the quote.
+      const source = sourceById.get(resolution.sourceId as string) as SourceDocument;
+      const quote = (resolution.evidenceQuote as string).trim();
       return {
-        ...claim,
-        text: resolution.replacementText as string,
-        sourceId: source?.id,
-        sourceTitle: source?.title,
-        sourceType: source?.sourceType,
+        ...withoutCorrectnessChecks(claim),
+        text: (resolution.replacementText as string).trim(),
+        replacedTexts: [...(claim.replacedTexts ?? []), claim.text],
+        sourceId: source.id,
+        sourceTitle: source.title,
+        sourceType: source.sourceType,
+        evidence: [{
+          sourceId: source.id,
+          sectionId: sectionContaining(splitIntoSections(source), quote)?.id ?? "",
+          quote,
+          locator: source.url ?? "",
+          stance: "supports" as const
+        }],
+        checkedAt: repairedAt,
         confidence: resolution.confidence as number,
         status: "supported" as const,
         recommendation: "Replacement verified against a supplied fetched source.",
@@ -1105,19 +1219,10 @@ export class ModelContentProvider implements ContentGenerationProvider {
       };
     });
 
-    const assets = pack.assets.map((asset) => {
-      const repair = appliedRepairs.get(asset.id);
-      if (!repair) return asset;
-      const update = repair.assetUpdate;
-      return {
-        ...asset,
-        copy: update.copy.trim() || asset.copy,
-        threadPosts: update.threadPosts,
-        article: update.article,
-        slides: update.slides,
-        videoScript: update.videoScript,
-        linkedClaims: update.linkedClaims.filter((claimId) => existingClaimIds.has(claimId))
-      };
+    const repairedPosts = posts.map((asset) => {
+      const update = appliedRepairs.get(asset.id)?.assetUpdate;
+      if (!update) return asset;
+      return { ...repairedPost(asset, update), linkedClaims: update.linkedClaims.filter((claimId) => existingClaimIds.has(claimId)) };
     });
     const visualUpdates = new Map(
       Array.from(appliedRepairs.values()).flatMap((repair) => repair.visualBriefUpdates.map((update) => [update.visualBriefId, update] as const))
@@ -1136,12 +1241,14 @@ export class ModelContentProvider implements ContentGenerationProvider {
       };
     });
 
+    const replacedNow = new Set([...resolutions].filter(([, resolution]) => resolution.action !== "removed").map(([id]) => id));
+    const folded = foldRepeatedReplacements(claims, repairedPosts, replacedNow);
     return DeliveryPackSchema.parse({
       ...pack,
       sources: evidenceSources,
-      assets,
+      assets: folded.assets,
       visualBriefs,
-      proofReport: summarizeProof(claims)
+      proofReport: summarizeProof(folded.claims)
     });
   }
 
@@ -1172,12 +1279,15 @@ export class ModelContentProvider implements ContentGenerationProvider {
       "Preserve exact IDs from prior-stage inputs so lineage remains machine-readable.",
       "Treat historical performance as observational evidence, not proof of causation or a guarantee of future results.",
       "Treat projectBrief.goal and projectBrief.restrictions as binding scope and acceptance criteria.",
+      ...[deliveryNotesInstruction(brief.deliveryNotes ?? "")].filter(Boolean),
       "When performance records exist, preserve the winning mechanism, platform, format, and territory while producing controlled variations.",
       "Historical top-asset titles are no-copy references: do not reuse them, add punctuation to them, lightly paraphrase them, or preserve their sentence structure.",
       "When no performance records exist, do not invent learnings.",
       "Produce specific writing without invented metrics, partnerships, capabilities, or guarantees.",
       "Never put internal notes, caveats, placeholders, or IDs in client-facing text such as positioning, hooks, titles, or copy.",
-      "Build on the brand fact sheet: each fact's quote was checked against its source. Treat every category listed in gaps as unknown and never assert it as fact."
+      "Build on the brand fact sheet: each fact's quote was checked against its source. Treat every category listed in gaps as unknown and never assert it as fact.",
+      // A campaign whose subject had one short product description repeated it across all 22 posts.
+      "Give every post a specific, useful point from the sources, such as a mechanism, number, example, use case or comparison, and don't build several posts on the same fact. When the sources say little about the goal's subject, use other documented facts about the brand that serve the goal, such as its strongest figures and how its product works. Never tell readers what the sources leave out or how claims were checked: leave unknown details out."
     ].join("\n");
     // Every stage opens with the same instructions, facts, and sources, so the provider can cache that prefix.
     const avoidTerms = discovery.voiceGuide?.avoidTerms.map((item) => item.term) ?? [];
@@ -1225,7 +1335,7 @@ export class ModelContentProvider implements ContentGenerationProvider {
         "Ground positioning, proof points, and territory proof angles in fact-sheet facts. When the campaign depends on a fact-sheet gap, such as pricing, say so in brandContext.assumptions.",
         "Separate saturated narratives, opportunity gaps, format gaps, tone gaps, and platform insights.",
         "Make audience segments operational with positioning, emotional tone, proof needs, taboo topics, formats, cadence, and timing.",
-        "Create three to six territories tied to a named gap, audience segments, and a proof angle.",
+        "Create three to six territories tied to a named gap, audience segments, and a proof angle. A territory is about what the audience gains, never about what the sources leave unconfirmed.",
         "Use sequential segment IDs segment-1, segment-2, and territory IDs territory-1, territory-2, and so on.",
         "Put caveats, unconfirmed inferences, and questions for the brand team in brandContext.assumptions: at most " + MAX_ASSUMPTIONS + ", one sentence each, keeping only those that would change the campaign if wrong. Positioning and voice must read as finished client copy."
       ].join("\n"),
@@ -1256,6 +1366,8 @@ export class ModelContentProvider implements ContentGenerationProvider {
       instructions: [
         "Generate only hooks, contentSeries, contentItems, and platformAdaptations from the supplied foundation.",
         "contentItems define each piece of content once. coreMessage is the single point it makes, in one or two sentences, grounded in the fact-sheet facts listed in factIds. It is client-facing: never put source, fact, or other IDs in it. No two items may make the same point.",
+        // A test campaign about a feature with one short description planned 12 items restating it.
+        "Each item rests on a different fact-sheet fact. When the goal's subject has fewer facts than items, connect it to the brand's other facts that matter to the same audience, such as its market position, how its product works, its fees or its order types, instead of restating the subject.",
         "Give each content item an existing segmentId, territoryId, seriesId, and hookId, and list in platforms the selected platforms it will be written for, at most once each. Across all items the planned platforms must add up to exactly assetTarget renditions.",
         "Use sequential content item IDs item-1, item-2, and so on.",
         "Write 8 to 12 hook candidates that serve foundation.strategy, most of them for its priority segment. A separate review keeps only the hooks that fit the strategy.",
@@ -1364,6 +1476,8 @@ export class ModelContentProvider implements ContentGenerationProvider {
         "Return exactly " + assetTarget + " publishable assets, matching the requested cadence.",
         "Map every asset to a different calendar item. When assetTarget equals campaignDays, produce one asset for every calendar day.",
         "Every asset is a rendition of one architecture content item: set contentItemId, carry that item's core message and facts, and write it natively for the asset's platform. Follow each item's planned platforms. Renditions of the same item must open differently.",
+        // A test campaign wrote all 22 posts from 4 of its 12 items, so the posts repeated each other.
+        "Spread the assets across the content items: give every item an asset before any item gets a second one.",
         "Set each calendar item's contentItemId to the content item it publishes, previews, or follows up.",
         "Each asset must reference an exact calendar item, content item, series, hook, segment, and territory.",
         "Assign one editorialMode from the supplied editorial mix and one contentFormat: short-post, thread, article, newsletter, or community-post.",
@@ -1662,7 +1776,29 @@ export class ModelContentProvider implements ContentGenerationProvider {
         ...editorialResult,
         output: { ...editorialResult.output, assets: editorialResult.output.assets.map(threadOverlongXPost) }
       };
-      editorial = normalizeEditorialStage(editorialResult.output, execution, sources, brief, avoidTerms);
+      // Articles the repair left under 300 words get up to two focused expansion passes.
+      const expandedAssets = await expandShortArticles(
+        editorialResult.output.assets,
+        (list) => inspectEditorialAssets(list.map((asset) => ({ ...asset, linkedClaims: [] })), brief, avoidTerms),
+        async (short) => {
+          const expansion = await runSharedStage("editorial", EditorialAssetRepairSchema, {
+            label: "Article expansion",
+            input: { projectBrief: brief, editorialPolicy: EDITORIAL_POLICY, shortArticles: short },
+            instructions: EDITORIAL_POLICY + "\n" + [
+              "Every supplied article is under the 300-word minimum. Expand each one to 450 to 700 words.",
+              "Give each an introduction of at least 60 words, at least three sections of at least 100 words each, and a conclusion of at least 50 words.",
+              "Add depth by explaining mechanisms, context and implications of the article's existing substance and the projectBrief. Do not invent statistics, quotes, dates or claims.",
+              "Return exactly one asset repair per supplied article, reusing its exact asset ID, with contentFormat article, and preserve its platform, lineage fields and CTA intent.",
+              "Explicitly return threadPosts, article, slides, videoScript, editorialMode, contentFormat, and visualBriefId for every asset."
+            ].join("\n"),
+            outputKeys: ["assetRepairs"],
+            maxOutputTokens: Math.max(8000, short.length * 2200)
+          });
+          return expansion.output.assetRepairs as typeof short;
+        }
+      );
+      editorialResult = { ...editorialResult, output: { ...editorialResult.output, assets: expandedAssets } };
+      editorial = normalizeEditorialStage(editorialResult.output, execution, sources, brief, avoidTerms, true);
     }
     assertNovelPerformanceVariation(
       editorial.assets.map((asset) => asset.title),
@@ -1683,21 +1819,7 @@ export class ModelContentProvider implements ContentGenerationProvider {
         routedPromptLibrary: promptsFor(["Fact Verification"]),
         promptModules
       },
-      instructions: [
-        "Generate only claims, assetClaimLinks, and productionPlan.",
-        "Audit statements in the supplied assets and visual-brief key messages against the evidence sources.",
-        "Give every claim a claimKind: statistic (numbers or metrics), capability (what the product does or supports), comparison (better, first, only, versus), attribution (named partners, customers, investors, or quotes), time-bound (prices, live values, dates, or facts likely to change).",
-        "Advice, interpretation, metaphors, and calls to action are framing; stated viewpoints are opinion. List them with those kinds; they are reviewed for tone, not fact-checked.",
-        "Promises about what the campaign's own channels will deliver, such as what the newsletter, community, or next post will cover, are framing: the brand commits to them rather than proving them.",
-        "List a visual brief ID in contentUsedIn only when that brief's keyMessage or dataPoints state the claim; a claim in the post's caption or CTA belongs to the asset only.",
-        "Use sequential claim IDs claim-1, claim-2, and so on.",
-        "For a supported, conflict, or time-sensitive claim, set sourceId to the exact source id and evidenceQuote to an exact contiguous passage of 8 to 60 words copied from that source's text. Otherwise mark it unsupported with null sourceId and evidenceQuote.",
-        "When a fact-sheet fact backs a claim, use that fact's sourceId and copy its quote as evidenceQuote.",
-        "Mark contradictions as conflict and facts likely to change as time-sensitive.",
-        "confidence is an integer from 0 to 100.",
-        "For every asset with claims, add an assetClaimLinks entry using exact asset and claim IDs.",
-        "Build a capacity-aware production plan using exact calendar IDs, normalized roles, and honest overload risk."
-      ].join("\n"),
+      instructions: CLAIM_LIST_INSTRUCTIONS,
       outputKeys: ["claims", "assetClaimLinks", "productionPlan"],
       maxOutputTokens: 9000
     });

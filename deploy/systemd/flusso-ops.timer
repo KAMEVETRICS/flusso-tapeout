@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Flusso daily operations at 00:10 UTC
+
+[Timer]
+OnCalendar=*-*-* 00:10:00 UTC
+Persistent=true
+Unit=flusso-ops.service
+
+[Install]
+WantedBy=timers.target

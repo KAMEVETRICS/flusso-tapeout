@@ -211,14 +211,17 @@ function buildSectionQueries(
   ];
 }
 
-export async function saveCampaign(pack: DeliveryPack, id: string = randomUUID()) {
+// workspaceId scopes the campaign's history to its workspace (null for the unscoped generator); a
+// later save never moves a campaign out of its workspace.
+// ownerWallet is the wallet that generated a studio campaign; only it may open the campaign again.
+export async function saveCampaign(pack: DeliveryPack, id: string = randomUUID(), workspaceId: string | null = null, ownerWallet: string | null = null) {
   await ensureCampaignSchema();
   const sql = getDatabase();
   const briefJson = JSON.stringify(pack.brief);
   const packJson = JSON.stringify(pack);
   const campaignQuery = sql`
     INSERT INTO campaign_runs (
-      id, brand, goal, provider, model, brief, delivery_pack
+      id, brand, goal, provider, model, brief, delivery_pack, workspace_id, owner_wallet
     ) VALUES (
       ${id},
       ${pack.brief.brand},
@@ -226,7 +229,9 @@ export async function saveCampaign(pack: DeliveryPack, id: string = randomUUID()
       ${pack.generation.provider},
       ${pack.generation.model},
       ${briefJson}::jsonb,
-      ${packJson}::jsonb
+      ${packJson}::jsonb,
+      ${workspaceId},
+      ${ownerWallet?.toLowerCase() ?? null}
     )
     ON CONFLICT (id) DO UPDATE SET
       brand = EXCLUDED.brand,
@@ -234,7 +239,9 @@ export async function saveCampaign(pack: DeliveryPack, id: string = randomUUID()
       provider = EXCLUDED.provider,
       model = EXCLUDED.model,
       brief = EXCLUDED.brief,
-      delivery_pack = EXCLUDED.delivery_pack
+      delivery_pack = EXCLUDED.delivery_pack,
+      workspace_id = COALESCE(campaign_runs.workspace_id, EXCLUDED.workspace_id),
+      owner_wallet = COALESCE(campaign_runs.owner_wallet, EXCLUDED.owner_wallet)
     RETURNING id, brand, goal, provider, model, created_at
   `;
 
@@ -247,6 +254,18 @@ export async function saveCampaign(pack: DeliveryPack, id: string = randomUUID()
   if (!rows[0]) throw new Error("Campaign save returned no database row.");
 
   return toSummary(rows[0]);
+}
+
+// The campaigns whose history a run's evidence agent may read in Zetaris: its workspace's own,
+// newest first (null: only campaigns without a workspace). The Zetaris views have no workspace
+// column, so the agent's queries are limited to these IDs.
+export async function campaignIdsInScope(workspaceId: string | null, limit = 500): Promise<string[]> {
+  await ensureCampaignSchema();
+  const sql = getDatabase();
+  const rows = (workspaceId === null
+    ? await sql`SELECT id FROM campaign_runs WHERE workspace_id IS NULL ORDER BY created_at DESC, id LIMIT ${limit}`
+    : await sql`SELECT id FROM campaign_runs WHERE workspace_id = ${workspaceId} ORDER BY created_at DESC, id LIMIT ${limit}`) as Array<{ id: string }>;
+  return rows.map((row) => row.id);
 }
 
 export async function updateCampaignPack(id: string, pack: DeliveryPack) {
@@ -277,13 +296,16 @@ export async function updateCampaignPack(id: string, pack: DeliveryPack) {
 
   return toSummary(rows[0]);
 }
-export async function listCampaigns(limit = 50) {
+// One wallet's studio history: the studio campaigns it generated. Paid campaigns belong to their
+// workspace and are listed there.
+export async function listCampaigns(ownerWallet: string, limit = 50) {
   await ensureCampaignSchema();
   const sql = getDatabase();
   const safeLimit = Math.max(1, Math.min(limit, 100));
   const rows = await sql`
     SELECT id, brand, goal, provider, model, created_at
     FROM campaign_runs
+    WHERE workspace_id IS NULL AND owner_wallet = ${ownerWallet.toLowerCase()}
     ORDER BY created_at DESC
     LIMIT ${safeLimit}
   ` as CampaignRow[];

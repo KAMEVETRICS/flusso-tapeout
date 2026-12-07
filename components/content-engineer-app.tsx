@@ -1,7 +1,13 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { useAccount } from "@/components/account/account-context";
+import { SignInButton } from "@/components/account/sign-in-button";
+import { AccountMenu } from "@/components/account/page-shell";
+import { DRAFT_BRIEF_KEY } from "@/components/campaign/new-campaign";
 import {
   ArrowRight,
   ChartLineUp,
@@ -27,6 +33,7 @@ import { campaignProductionScope } from "@/lib/campaign-scope";
 import { pipelineStageNames } from "@/lib/pipeline-stages";
 import type { CampaignSummary } from "@/lib/campaign-store";
 import type { AgentPlan } from "@/lib/agent/schemas";
+import { assetBodyText } from "@/lib/deliverable-text";
 import { buildClientContentPack, type CampaignExportFormat } from "@/lib/exports";
 import { HomeHero } from "./home-hero";
 import type {
@@ -277,7 +284,9 @@ function TopNav({
         })}
       </nav>
       <div className="nav-right">
-        <div className="avatar">AK</div>
+        <Link className="nav-link" href="/campaigns">Campaigns</Link>
+        <Link className="nav-link" href="/publishers">Publishers</Link>
+        <AccountMenu />
       </div>
     </header>
   );
@@ -417,6 +426,7 @@ function Workbench({
   loading: boolean;
   error: string | null;
 }) {
+  const { me } = useAccount();
   const update = <K extends keyof BriefInput>(key: K, value: BriefInput[K]) => setBrief({ ...brief, [key]: value });
   const platformOptions: BriefInput["platforms"] = ["X", "LinkedIn", "Instagram", "TikTok", "Newsletter", "Discord", "Mirror", "Medium"];
   const togglePlatform = (platform: BriefInput["platforms"][number]) => {
@@ -542,10 +552,18 @@ function Workbench({
             <textarea value={brief.restrictions} onChange={(event) => update("restrictions", event.target.value)} placeholder="e.g. Avoid pricing speculation and unverified performance claims" />
           </label>
         </details>
-        <button className="btn btn-primary full" onClick={onGenerate} disabled={loading || !canGenerate}>
-          {loading ? <Sparkle size={16} weight="duotone" /> : <Play size={16} weight="fill" />}
-          {loading ? "Generating..." : "Generate Campaign Pack"}
-        </button>
+        {/* Generating spends model, crawl and image money, so it needs a signed-in wallet (lib/studio.ts). */}
+        {me === null ? (
+          <div className="sign-in-gate">
+            <p className="muted">Sign in with your wallet to generate campaigns.</p>
+            <SignInButton />
+          </div>
+        ) : (
+          <button className="btn btn-primary full" onClick={onGenerate} disabled={loading || !canGenerate || me === undefined}>
+            {loading ? <Sparkle size={16} weight="duotone" /> : <Play size={16} weight="fill" />}
+            {loading ? "Generating..." : "Generate Campaign Pack"}
+          </button>
+        )}
         <p className="muted">{assetTarget} posts and {imageEstimate} will be generated; each image is a paid image-model call.</p>
         {error ? <div className="error-box">{error}</div> : null}
       </section>
@@ -1339,32 +1357,6 @@ function CalendarTab({ pack }: { pack: DeliveryPack }) {
   );
 }
 
-function assetBodyText(asset: DeliveryPack["assets"][number]) {
-  if (asset.contentFormat === "thread" && asset.threadPosts.length) {
-    return asset.threadPosts.map((post, index) => `${index + 1}. ${post}`).join("\n\n");
-  }
-  if (asset.article) {
-    return [
-      asset.title,
-      asset.article.subtitle,
-      asset.article.introduction,
-      ...asset.article.sections.flatMap((section) => [section.heading, section.body]),
-      asset.article.conclusion,
-      asset.article.tags.join(", ")
-    ].filter(Boolean).join("\n\n");
-  }
-  if (asset.contentFormat === "carousel" && asset.slides.length) {
-    const slides = asset.slides.map((slide, index) => `Slide ${index + 1}: ${slide.headline}\n${slide.body}`);
-    return [...slides, "Caption:\n" + asset.copy].join("\n\n");
-  }
-  if (asset.videoScript) {
-    const beats = asset.videoScript.beats.map(
-      (beat, index) => `${index + 1}. Visual: ${beat.visual}\nVoiceover: ${beat.voiceover}\nOn screen: ${beat.onScreenText}`
-    );
-    return ["Hook: " + asset.videoScript.hook, ...beats, "Caption:\n" + asset.copy].join("\n\n");
-  }
-  return asset.copy;
-}
 
 // Groups renditions under the core message they carry; assets without one are listed last.
 function ContentTab({ pack }: { pack: DeliveryPack }) {
@@ -2364,6 +2356,8 @@ function HistoryView({ onOpen }: { onOpen: (pack: DeliveryPack, campaignId: stri
 
 export function ContentEngineerApp() {
   const [view, setView] = useState<ViewName>("workbench");
+  const { me } = useAccount();
+  const router = useRouter();
   const [brief, setBrief] = useState<BriefInput>(emptyBrief);
   const [pack, setPack] = useState<DeliveryPack | null>(null);
   const [campaignId, setCampaignId] = useState<string | null>(null);
@@ -2392,6 +2386,16 @@ export function ContentEngineerApp() {
   }
 
   async function generatePack() {
+    // Signed in, a brief becomes a paid, verified campaign: quote, one payment, checks on X Layer.
+    if (me) {
+      try {
+        window.sessionStorage.setItem(DRAFT_BRIEF_KEY, JSON.stringify({ website: brief.website, goal: brief.goal, audience: brief.audience, platforms: brief.platforms }));
+      } catch {
+        // Without storage the campaign form simply starts empty.
+      }
+      router.push("/campaigns");
+      return;
+    }
     setLoading(true);
     setError(null);
     setPack(null);

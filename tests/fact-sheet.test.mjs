@@ -9,6 +9,7 @@ import {
   factGaps,
   gapPage,
   gapSearchQuery,
+  subjectSearchQuery,
   numberFacts,
   setAsideOwnRelations,
   verifyFacts
@@ -117,8 +118,18 @@ test("finds the shallowest unread same-site page for a gap", () => {
 test("adds industry terms to gap searches", () => {
   const context = { brand: "Doma", industry: "DomainFi", website: "https://doma.xyz" };
   assert.equal(gapSearchQuery("competitor", context), "Doma DomainFi competitors and alternatives");
-  assert.equal(gapSearchQuery("pricing", context), "Doma pricing fees");
+  // "Pacifica pricing fees" found the Chrysler Pacifica minivan's prices.
+  assert.equal(gapSearchQuery("pricing", context), "Doma DomainFi pricing fees");
+  assert.equal(gapSearchQuery("product", context), "Doma DomainFi how it works");
   assert.equal(gapSearchQuery("company", context), null);
+});
+
+// A campaign about a new feature found nothing about it: no search named it.
+test("a campaign's subject is searched with the brand and its industry", () => {
+  const context = (brand, industry, goal) => ({ brand, industry, website: "", goal });
+  assert.equal(subjectSearchQuery(context("Pacifica", "perpetual futures DEX", "talk about it's newest feature: neptune")), "Pacifica perpetual futures DEX neptune");
+  assert.equal(subjectSearchQuery(context("Extended", "derivatives exchange", "benefits of proposed EU expansion")), "Extended derivatives exchange proposed eu expansion");
+  assert.equal(subjectSearchQuery(context("Pacifica", "DEX", "Talk about Pacifica and its new features")), null, "nothing beyond the brand");
 });
 
 test("discovery fills fact gaps with a site page and a web search, and records each step", async () => {
@@ -138,6 +149,7 @@ test("discovery fills fact gaps with a site page and a web search, and records e
     }
     if (endpoint === "search") {
       searches.push(body.query);
+      if (body.query.includes("flippers")) return json({ success: true, data: { web: [] } });
       return json({ success: true, data: { web: [
         { url: "https://review.example/doma-alternatives", title: "Alternatives", markdown: "## Alternatives\nNamefi is a leading alternative to Doma for tokenizing domain names onchain." }
       ] } });
@@ -181,12 +193,13 @@ test("discovery fills fact gaps with a site page and a web search, and records e
     platforms: ["X"], editorialProfile: "balanced", durationDays: 30, postsPerWeek: 5, teamSize: 1, hoursPerWeek: 8, restrictions: "", documents: []
   }, model);
 
-  assert.deepEqual(searches, ["Doma DomainFi competitors and alternatives"]);
+  assert.deepEqual(searches.sort(), ["Doma DomainFi competitors and alternatives", "Doma DomainFi onboard domain flippers onchain"]);
   assert.deepEqual(result.factSheet.gaps, []);
   assert.deepEqual(result.factSheet.facts.map((fact) => fact.category), ["product", "audience", "proof", "pricing", "competitor"]);
   assert.deepEqual(result.factSheet.discoverySteps.map((step) => [step.reason, step.method, step.target, step.outcome]), [
     ["pricing gap", "site-page", "https://doma.xyz/learn/fees", "Added 1 fact"],
-    ["competitor gap", "web-search", "Doma DomainFi competitors and alternatives", "Added 1 fact"]
+    ["competitor gap", "web-search", "Doma DomainFi competitors and alternatives", "Added 1 fact"],
+    ["campaign subject", "web-search", "Doma DomainFi onboard domain flippers onchain", "No readable results"]
   ]);
   assert.deepEqual(result.brief.competitors, ["Namefi"]);
   assert.ok(result.inferredFields.includes("competitors"));
@@ -234,11 +247,12 @@ test("discovery keeps one copy of a page that several gap searches return", asyn
   assert.deepEqual(searches, [
     "Doma DomainFi competitors and alternatives",
     "Doma DomainFi partners customers announcement",
-    "Doma pricing fees"
-  ], "competitor, proof and pricing get the three searches; audience waits");
+    "Doma DomainFi pricing fees",
+    "Doma DomainFi onboard domain flippers onchain"
+  ], "competitor, proof and pricing get the three searches; audience waits; the subject is searched as well");
   const halborn = result.sources.filter((source) => source.url === "https://www.halborn.com/case-studies/doma");
   assert.equal(halborn.length, 1);
-  assert.deepEqual(result.factSheet.discoverySteps.map((step) => step.sourceIds.length), [1, 0, 0]);
+  assert.deepEqual(result.factSheet.discoverySteps.map((step) => step.sourceIds.length), [1, 0, 0, 0]);
 });
 
 test("does not treat a missing competitor as a gap for non-profits", () => {

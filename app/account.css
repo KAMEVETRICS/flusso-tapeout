@@ -1,0 +1,518 @@
+/* Account, team and publisher screens. They scroll on their own, because the campaign studio keeps
+   body overflow hidden. */
+
+.account-page {
+  height: 100dvh;
+  overflow-y: auto;
+  background: var(--mist, #f6f5fb);
+}
+
+.account-page .top-nav {
+  position: sticky;
+  top: 0;
+}
+
+.account-page .nav-left {
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* The studio's styles hide this part of the bar on smaller screens; here it holds sign-out. */
+.account-page .nav-right {
+  display: flex;
+  min-width: 0;
+}
+
+.account-links {
+  display: flex;
+  gap: 18px;
+}
+
+.account-links a {
+  color: var(--body, #374151);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.account-links a:hover {
+  color: var(--ink, #0b0b0f);
+}
+
+.account-menu,
+.sign-in,
+.workspace-switcher,
+.inline-form {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.workspace-switcher select {
+  width: auto;
+  max-width: 260px;
+}
+
+.wallet-chip,
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+.wallet-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid var(--border, #e5e7eb);
+}
+
+.account-main {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 28px 20px 72px;
+}
+
+.account-heading {
+  margin-bottom: 20px;
+}
+
+.account-heading h1 {
+  font-size: 26px;
+  color: var(--ink, #0b0b0f);
+  margin-bottom: 6px;
+}
+
+.account-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.account-column {
+  display: grid;
+  gap: 16px;
+}
+
+.account-card {
+  padding: 18px 20px;
+  display: grid;
+  gap: 12px;
+}
+
+.account-card h2 {
+  font-size: 16px;
+  color: var(--ink, #0b0b0f);
+}
+
+.stack-form {
+  display: grid;
+  gap: 10px;
+}
+
+.stack-form label {
+  display: grid;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.self-declared {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px dashed var(--amber, #d97706);
+  color: var(--amber, #d97706);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  vertical-align: 1px;
+}
+
+.form-error {
+  color: var(--red, #dc2626);
+  font-size: 12px;
+}
+
+.key-reveal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--green-light, #f0fdf4);
+  border: 1px solid var(--green-border, #bbf7d0);
+}
+
+.key-reveal code {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.key-reveal p,
+.key-reveal strong {
+  grid-column: 1 / -1;
+}
+
+.row-list {
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.row-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.row-list select {
+  width: auto;
+}
+
+.check-list {
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 8px;
+  padding: 8px 12px;
+  display: grid;
+  gap: 6px;
+}
+
+.check-list label,
+.limits-grid .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+
+.check-list input,
+.limits-grid .check input {
+  width: auto;
+}
+
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 999px;
+  padding: 3px;
+  background: #fff;
+  width: fit-content;
+}
+
+.segment {
+  border: 0;
+  background: transparent;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-weight: 700;
+}
+
+.segment.active {
+  background: var(--ink, #0b0b0f);
+  color: #fff;
+}
+
+.publisher-list {
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.publisher-row {
+  width: 100%;
+  text-align: left;
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border, #e5e7eb);
+  background: #fff;
+}
+
+.publisher-row.active {
+  border-color: var(--ink, #0b0b0f);
+  box-shadow: 0 0 0 1px var(--ink, #0b0b0f);
+}
+
+.publisher-name {
+  font-weight: 700;
+  color: var(--ink, #0b0b0f);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+}
+
+.facts dt {
+  color: var(--muted, #6b7280);
+}
+
+.facts dd {
+  overflow-wrap: anywhere;
+}
+
+.limits-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.limits-grid label {
+  display: grid;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.limits-grid .check {
+  grid-column: 1 / -1;
+}
+
+.english-box {
+  display: grid;
+  gap: 6px;
+}
+
+.english-box label {
+  font-weight: 600;
+}
+
+.english-box .btn {
+  width: fit-content;
+}
+
+.preview-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface, #f9fafb);
+}
+
+.inline-confirm {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--amber-border, #fde68a);
+  background: var(--amber-bg, #fffbeb);
+}
+
+.inline-confirm .btn {
+  width: fit-content;
+}
+
+@media (max-width: 760px) {
+  .account-columns,
+  .limits-grid {
+    grid-template-columns: 1fr;
+  }
+
+  /* The links move to their own row, below the logo and the account controls. */
+  .account-page .top-nav {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 10px 12px;
+    row-gap: 10px;
+  }
+
+  .account-links {
+    order: 1;
+    flex: 1 0 100%;
+    justify-content: space-between;
+  }
+
+  .workspace-switcher select {
+    max-width: 150px;
+  }
+}
+
+@media (max-width: 480px) {
+  .account-page .wallet-chip {
+    display: none;
+  }
+}
+
+.nav-link {
+  color: var(--body, #374151);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.quote-box {
+  display: grid;
+  gap: 8px;
+}
+
+.quote-fee {
+  font-size: 18px;
+  color: var(--ink, #0b0b0f);
+}
+
+.status-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.stage-line {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.stage-line li {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #e5e7eb);
+  color: var(--muted, #6b7280);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.stage-line li.done {
+  border-color: var(--green-border, #bbf7d0);
+  background: var(--green-light, #f0fdf4);
+  color: var(--green, #16a34a);
+}
+
+.stage-line li.current {
+  border-color: var(--ink, #0b0b0f);
+  color: var(--ink, #0b0b0f);
+}
+
+.check-timeline {
+  list-style: none;
+  display: grid;
+  gap: 10px;
+}
+
+.check-step {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-left-width: 4px;
+  background: #fff;
+}
+
+.check-step.decision-publish {
+  border-left-color: var(--green, #16a34a);
+}
+
+.check-step.decision-repair,
+.check-step.decision-strip {
+  border-left-color: var(--amber, #d97706);
+}
+
+.check-step.decision-hold {
+  border-left-color: var(--red, #dc2626);
+}
+
+.check-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.receipt-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.receipt-url {
+  overflow-wrap: anywhere;
+}
+
+.verify-list,
+.problem-list {
+  display: grid;
+  gap: 8px;
+}
+
+.verify-list {
+  list-style: none;
+}
+
+.verify-list li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.verify-yes,
+.verify-no {
+  font-weight: 800;
+  min-width: 16px;
+}
+
+.verify-yes {
+  color: var(--green, #16a34a);
+}
+
+.verify-no {
+  color: var(--red, #dc2626);
+}
+
+.problem-list {
+  padding-left: 18px;
+  color: var(--red, #dc2626);
+}
+
+/* A paid campaign's posts (components/campaign/deliverables.tsx). */
+.deliverables {
+  display: grid;
+  gap: 12px;
+}
+
+.deliverable {
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.deliverable-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.deliverable-head strong {
+  flex: 1;
+  min-width: 0;
+}
+
+.deliverable-text {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font: inherit;
+}
+
+.deliverable-image {
+  margin: 10px 0 0;
+}
+
+.deliverable-image img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.deliverable-image figcaption {
+  margin-top: 6px;
+}

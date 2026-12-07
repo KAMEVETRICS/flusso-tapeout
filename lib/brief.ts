@@ -17,6 +17,7 @@ export const emptyBrief: BriefInput = {
   teamSize: 1,
   hoursPerWeek: 8,
   restrictions: "",
+  deliveryNotes: "",
   documents: []
 };
 

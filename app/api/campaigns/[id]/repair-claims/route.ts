@@ -4,16 +4,19 @@ import {
   getCampaignStageArtifacts,
   updateCampaignPack
 } from "@/lib/campaign-store";
+import { requireCampaignAccess } from "@/lib/campaign-access";
+import { errorResponse } from "@/lib/http";
 import { createContentGenerationProvider } from "@/lib/provider";
 
 export const maxDuration = 300;
 
 export async function POST(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
     const { id } = await context.params;
+    await requireCampaignAccess(request, id, "change");
     const campaign = await getCampaign(id);
     if (!campaign) {
       return NextResponse.json({ error: "Campaign not found." }, { status: 404 });
@@ -46,7 +49,6 @@ export async function POST(
 
     return NextResponse.json({ pack, stageArtifacts, repairedClaims });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unable to repair unsupported claims.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return errorResponse(error, "Unable to repair unsupported claims. Try again.");
   }
 }

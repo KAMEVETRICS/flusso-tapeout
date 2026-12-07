@@ -43,6 +43,16 @@ function imagePrompt(pack: DeliveryPack, brief: VisualBrief) {
   ].filter(Boolean).join("\n");
 }
 
+const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+
+// Generated images are served from Flusso's own origin, so a type a browser could run (HTML, SVG) is
+// refused. No type given means PNG.
+export function imageMimeType(value: string) {
+  const type = value.trim().toLowerCase() || "image/png";
+  if (!IMAGE_TYPES.has(type)) throw new Error("Image generation returned an unsupported image type: " + value);
+  return type;
+}
+
 export async function generateVisualImage(
   pack: DeliveryPack,
   brief: VisualBrief
@@ -81,7 +91,7 @@ export async function generateVisualImage(
 
   return {
     base64,
-    mimeType: asText(image.media_type) || "image/png",
+    mimeType: imageMimeType(asText(image.media_type)),
     model
   };
 }

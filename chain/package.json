@@ -1,0 +1,23 @@
+{
+  "name": "flusso-chain",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Flusso's X Layer contracts: SiteKeeper and its factory, tested against TapeOut on a fork",
+  "type": "commonjs",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "test:fork": "cross-env FORK=1 hardhat test"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-chai-matchers": "2.1.2",
+    "@nomicfoundation/hardhat-ethers": "3.1.3",
+    "@nomicfoundation/hardhat-network-helpers": "1.1.2",
+    "@nomicfoundation/hardhat-toolbox": "6.1.2",
+    "@openzeppelin/contracts": "5.6.1",
+    "chai": "4.5.0",
+    "cross-env": "10.1.0",
+    "ethers": "6.17.0",
+    "hardhat": "2.29.1"
+  }
+}

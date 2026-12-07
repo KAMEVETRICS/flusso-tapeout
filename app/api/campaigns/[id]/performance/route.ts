@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { requireCampaignAccess } from "@/lib/campaign-access";
 import { getCampaign } from "@/lib/campaign-store";
+import { errorResponse, readJson } from "@/lib/http";
 import {
   getCampaignPerformance,
   getPerformanceContextForBrand,
@@ -9,11 +11,12 @@ import {
 import { PerformanceInputSchema } from "@/lib/schemas";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
     const { id } = await context.params;
+    const scope = await requireCampaignAccess(request, id, "read");
     const campaign = await getCampaign(id);
     if (!campaign) {
       return NextResponse.json({ error: "Campaign not found." }, { status: 404 });
@@ -21,12 +24,11 @@ export async function GET(
 
     const [records, summary] = await Promise.all([
       getCampaignPerformance(id),
-      getPerformanceContextForBrand(campaign.pack.brief.brand, campaign.pack.brief.goal)
+      getPerformanceContextForBrand(campaign.pack.brief.brand, campaign.pack.brief.goal, scope.workspaceId)
     ]);
     return NextResponse.json({ records, summary });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unable to load performance.";
-    return NextResponse.json({ error: message }, { status: 503 });
+    return errorResponse(error, "Unable to load performance. Try again.");
   }
 }
 
@@ -36,12 +38,13 @@ export async function POST(
 ) {
   try {
     const { id } = await context.params;
+    const scope = await requireCampaignAccess(request, id, "change");
     const campaign = await getCampaign(id);
     if (!campaign) {
       return NextResponse.json({ error: "Campaign not found." }, { status: 404 });
     }
 
-    const input = PerformanceInputSchema.parse(await request.json());
+    const input = PerformanceInputSchema.parse(await readJson(request));
     const asset = campaign.pack.assets.find((item) => item.id === input.assetId);
     if (!asset) {
       return NextResponse.json({ error: "Asset does not belong to this campaign." }, { status: 400 });
@@ -50,7 +53,7 @@ export async function POST(
     const record = await savePerformanceRecord(id, asset, input);
     const [records, summary] = await Promise.all([
       getCampaignPerformance(id),
-      getPerformanceContextForBrand(campaign.pack.brief.brand, campaign.pack.brief.goal)
+      getPerformanceContextForBrand(campaign.pack.brief.brand, campaign.pack.brief.goal, scope.workspaceId)
     ]);
     return NextResponse.json({ record, records, summary });
   } catch (error) {
@@ -60,7 +63,6 @@ export async function POST(
         { status: 400 }
       );
     }
-    const message = error instanceof Error ? error.message : "Unable to save performance.";
-    return NextResponse.json({ error: message }, { status: 503 });
+    return errorResponse(error, "Unable to save performance. Try again.");
   }
 }

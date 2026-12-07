@@ -24,7 +24,10 @@ export const TOOL_DESCRIPTIONS: Record<ToolName, string> = {
 };
 
 export type ToolCall = { tool: ToolName; terms?: string[] };
-export type ToolContext = { domain: string; brand: string; runTag: string; now: Date };
+// campaignIds are the campaigns whose history this run may read: its workspace's own, from
+// campaignIdsInScope() in lib/campaign-store.ts. The Zetaris views carry no workspace column, so
+// every history query is limited to these IDs; an empty list reads no history at all.
+export type ToolContext = { domain: string; brand: string; runTag: string; now: Date; campaignIds: readonly string[] };
 
 export type EvidenceRow = {
   id: string;
@@ -87,7 +90,11 @@ async function withSessionTable(
 }
 
 export async function runEvidenceTool(run: ZetarisRunner, call: ToolCall, ctx: ToolContext): Promise<ToolResult> {
-  const domain = sqlString(ctx.domain);
+  // Every query about this brand's history is limited to the run's own campaigns. A context
+  // without a list reads nothing, never everyone's history.
+  const ids = Array.isArray(ctx.campaignIds) ? ctx.campaignIds : [];
+  const scope = (alias = "") => ids.length ? alias + "campaign_id IN (" + ids.map(sqlString).join(", ") + ")" : "1 = 0";
+  const domain = sqlString(ctx.domain) + " AND " + scope();
   const purpose = call.tool + ":" + ctx.domain;
   const single = async (sql: string, note = ""): Promise<ToolResult> => {
     const result = await run(sql, { purpose, limit: 50 });
@@ -105,7 +112,7 @@ export async function runEvidenceTool(run: ZetarisRunner, call: ToolCall, ctx: T
         "SELECT o.claim_kind, o.status, count(*) AS claims, " +
         "sum(CASE WHEN o.resolution_status = 'repaired' THEN 1 ELSE 0 END) AS repaired FROM " +
         usl("claim_outcome") + " o JOIN " + usl("campaign") + " c ON o.campaign_id = c.campaign_id " +
-        "WHERE c.domain = " + domain + " GROUP BY o.claim_kind, o.status ORDER BY claims DESC"
+        "WHERE c.domain = " + sqlString(ctx.domain) + " AND " + scope("c.") + " GROUP BY o.claim_kind, o.status ORDER BY claims DESC"
       );
     case "claim_risk_baseline":
       return single(

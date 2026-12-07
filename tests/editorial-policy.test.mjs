@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   findInternalNotes,
+  blockingIssues,
   findRepeatedHooks,
   hookSimilarity,
   inspectEditorialAssets,
@@ -90,6 +91,13 @@ test("prefers exact IDs over calendar matches from other candidates", () => {
   assert.equal(result.renamed.size, 0);
 });
 
+// Seen in test campaigns: posts that told readers what the writer's sources didn't say.
+test("flags remarks about the supplied sources and the writer's own caution", () => {
+  assert.deepEqual(findInternalNotes("Its supplied description doesn't show a specific research workflow, so keep the claim to what's stated."), ["a remark about the supplied sources", "a note about the claims"]);
+  assert.deepEqual(findInternalNotes("The provided information does not confirm EU access or timing."), ["a remark about the supplied sources"]);
+  assert.deepEqual(findInternalNotes("Pacifica describes Neptune as an AI trading workspace. Pacifica provided liquidity to 44% of Solana perps volume."), []);
+});
+
 test("flags internal notes that leak into client copy", () => {
   assert.deepEqual(findInternalNotes("Doma bridges DNS and onchain trading."), []);
   assert.deepEqual(
@@ -130,6 +138,32 @@ function socialAsset(overrides) {
 
 const beat = { visual: "Close-up of the sole", voiceover: "This foam is made from sugarcane.", onScreenText: "Sugarcane foam" };
 
+// A test campaign said "Neptune is Pacifica's AI trading workspace" in 9 of its 22 posts.
+test("flags a sentence used in more than two posts", () => {
+  const line = "Neptune is Pacifica's AI trading workspace: https://app.pacifica.fi/agent";
+  const post = (n, copy) => socialAsset({ id: "asset-" + n, platform: "X", contentFormat: "short-post", copy });
+  const repeated = (assets) => inspectEditorialAssets(assets, { platforms: ["X"] }).filter((issue) => issue.code === "repeated-sentence");
+  const shouted = line.toUpperCase().replace("HTTPS://APP.PACIFICA.FI/AGENT", "https://app.pacifica.fi/agent").replace("'", "’");
+  const flagged = repeated([1, 2, 3, 4].map((n) => post(n, "Opening " + n + " is its own. " + (n % 2 ? line : shouted))));
+  assert.deepEqual(flagged.map((issue) => issue.assetId), ["asset-3", "asset-4"]);
+  assert.match(flagged[0].message, /asset-1 and asset-2/);
+  assert.deepEqual(repeated([1, 2].map((n) => post(n, "Opening " + n + " is its own. " + line))), [], "two posts may share a line");
+  assert.deepEqual(repeated([1, 2, 3].map((n) => post(n, "Opening " + n + " is its own. Explore Neptune now."))), [], "short calls to action may repeat");
+});
+
+// A left-over style issue must not fail a paid campaign; it gets one repair, then it is logged.
+test("style issues are repaired once, but don't fail the campaign afterwards", () => {
+  const line = "Neptune is Pacifica's AI trading workspace for traders.";
+  const post = (n, copy) => socialAsset({ id: "asset-" + n, platform: "X", contentFormat: "short-post", copy });
+  const issues = inspectEditorialAssets([
+    post(1, "One. " + line), post(2, "Two. " + line), post(3, "Three. " + line),
+    post(4, "The supplied description doesn't say more."), post(5, "Backed by claim-3.")
+  ], { platforms: ["X"] });
+  const codes = (list) => list.map((issue) => issue.assetId + " " + issue.code).filter((code) => !code.includes("format-mix") && !code.includes("duplicate-opening"));
+  assert.deepEqual(codes(blockingIssues(issues, false)), ["asset-4 internal-note", "asset-5 internal-note", "asset-3 repeated-sentence"]);
+  assert.deepEqual(codes(blockingIssues(issues, true)), ["asset-5 internal-note"], "an internal ID still blocks");
+});
+
 test("accepts complete Instagram carousels and TikTok scripts", () => {
   const issues = inspectEditorialAssets([
     socialAsset({ id: "asset-1", platform: "Instagram", contentFormat: "carousel", slides: [1, 2, 3].map((n) => ({ headline: "Slide " + n, body: "Point " + n })) }),
@@ -165,4 +199,20 @@ test("turns an over-length X short post into a thread of the same words", () => 
   assert.equal(threaded.threadPosts.join(" "), copy);
   const short = { platform: "X", contentFormat: "short-post", copy: "Short.", threadPosts: [] };
   assert.equal(threadOverlongXPost(short), short);
+});
+
+// Two Variational quality runs of three failed outright (3 Dec 2026): a post still said "users" or
+// "decentralized" after the editorial repair, and an avoided word was a hard issue. On a paid order
+// that is a failed order and a refund. A word the voice guide avoids for style is repaired once and
+// then left; one that promises an outcome or denies risk stays hard.
+test("a style word the voice guide avoids is soft; a promise or a denial of risk stays hard", () => {
+  const promises = ["risk-free", "guaranteed returns", "zero risk", "no risk", "riskless", "can't lose", "cannot lose", "sure thing", "assured"];
+  const avoid = ["users", "seamless", ...promises];
+  const post = { ...articleAsset(70), copy: "Seamless for users. " + promises.join(", ") + "." };
+  const found = inspectEditorialAssets([post], brief, avoid).filter((issue) => issue.code === "voice-avoid-term");
+  const word = (issue) => issue.message.match(/"([^"]+)"/)[1];
+  assert.deepEqual(found.filter((issue) => issue.soft).map(word).sort(), ["seamless", "users"]);
+  assert.deepEqual(found.filter((issue) => !issue.soft).map(word).sort(), [...promises].sort());
+  assert.deepEqual(blockingIssues(found, true).map(word).sort(), [...promises].sort(), "only these stop a campaign after the repair");
+  assert.equal(blockingIssues(found, false).length, avoid.length, "every one goes to the repair");
 });

@@ -3,7 +3,7 @@ import { confidencePercent, type Claim, type DeliveryPack, type SourceDocument }
 import { isSameSiteFamily } from "./discovery-helpers";
 import { firecrawlSearch } from "./firecrawl";
 import { countWords } from "./json-values";
-import { isEvidenceSource, summarizeProof } from "./proof";
+import { isEvidenceSource, summarizeProof, withoutCorrectnessChecks } from "./proof";
 import { createSectionIndex, splitIntoSections } from "./sections";
 import { excerptAppearsIn } from "./text-match";
 
@@ -137,15 +137,17 @@ export async function gatherClaimEvidence(claims: Claim[], brand: string): Promi
 }
 
 // Applies the judge's verdicts. notFoundRecommendation replaces the recommendation of a claim
-// that stays unsupported; null leaves it for a later round.
+// that stays unsupported; null leaves it for a later round. targetClaimIds widens the claims a
+// verdict may change (by default, the unresolved unsupported ones).
 export function applyVerification(
   pack: DeliveryPack,
   results: WebVerificationResult[],
   documents: EvidenceDocument[],
   verifiedAt: string,
-  notFoundRecommendation: string | null = WEB_NOT_FOUND
+  notFoundRecommendation: string | null = WEB_NOT_FOUND,
+  targetClaimIds: Set<string> | null = null
 ): { pack: DeliveryPack; supported: number; contradicted: number } {
-  const targetIds = new Set(pack.proofReport.claims.filter(isVerificationTarget).map((claim) => claim.id));
+  const targetIds = targetClaimIds ?? new Set(pack.proofReport.claims.filter(isVerificationTarget).map((claim) => claim.id));
   const resultByClaim = new Map(
     results
       .filter((result) => targetIds.has(result.claimId))
@@ -203,7 +205,7 @@ export function applyVerification(
     }
 
     const verified = {
-      ...claim,
+      ...withoutCorrectnessChecks(claim),
       sourceId: source.id,
       sourceTitle: source.title,
       sourceType: source.sourceType,

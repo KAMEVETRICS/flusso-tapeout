@@ -10,7 +10,7 @@ import { DecisionSetSchema } from "../lib/agent/schemas.ts";
 import { createTracer, memorySink, silentTracer } from "../lib/agent/trace.ts";
 import { jdbcFromDatabaseUrl, setupStatements } from "../lib/agent/zetaris-catalog.ts";
 import { createZetarisRunner, parseZetarisResponse, zetarisConfigFromEnv } from "../lib/agent/zetaris.ts";
-import { isMeterlessConfigured, normalizeMeterlessBaseUrl, probeMeterless, textProvider } from "../lib/model-provider.ts";
+import { isMeterlessConfigured, normalizeMeterlessBaseUrl, textProvider } from "../lib/model-provider.ts";
 
 const config = { baseUrl: "http://localhost:8888/api/v1.0", orgId: "1", apiKey: "zk-test" };
 
@@ -125,20 +125,6 @@ test("without METERLESS_RUNTIME_TOKEN, Flusso reads the token file the Windows r
   } finally {
     rmSync(localAppData, { recursive: true, force: true });
   }
-});
-
-test("the Nightshift probe tells online, unauthorized, and offline apart", async () => {
-  const env = { METERLESS_BASE_URL: "http://127.0.0.1:8088/v1", METERLESS_RUNTIME_TOKEN: "rt-abc" };
-  const respond = (status, body) => async (url, init) => {
-    assert.equal(url, "http://127.0.0.1:8088/v1/models");
-    assert.equal(init.headers.Authorization, "Bearer rt-abc");
-    assert.equal(init.headers["meterless-app"], "flusso");
-    return new Response(JSON.stringify(body), { status });
-  };
-  assert.equal((await probeMeterless(env, respond(200, { data: [{ id: "meterless/auto" }, { id: "meterless/deep" }] }))).state, "online");
-  assert.equal((await probeMeterless(env, respond(401, {}))).state, "unauthorized");
-  assert.equal((await probeMeterless(env, respond(200, { data: [{ id: "gpt-x" }] }))).state, "offline");
-  assert.equal((await probeMeterless(env, async () => { throw new Error("ECONNREFUSED"); })).state, "offline");
 });
 
 test("recorded Zetaris rows and model replies replay in order without a network", async () => {

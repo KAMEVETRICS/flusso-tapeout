@@ -18,8 +18,9 @@ const globals = {
 
 export default [
   {
-    // vendor/ holds third-party engine code kept as published upstream.
-    ignores: [".next/**", "node_modules/**", "next-env.d.ts", "vendor/**"]
+    // vendor/ holds third-party engine code kept as published upstream. chain/ is the separate
+    // Hardhat (CommonJS) project; .superpowers/ is local build-plan scratch.
+    ignores: [".next/**", "node_modules/**", "next-env.d.ts", "vendor/**", "chain/**", ".superpowers/**"]
   },
   js.configs.recommended,
   {

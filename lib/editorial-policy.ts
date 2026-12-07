@@ -143,12 +143,17 @@ export function findRepeatedHooks(items: Array<{ id: string; hook: string }>, ke
   return Array.from(rewrite);
 }
 
+const MIN_REPEATED_SENTENCE_WORDS = 5;
+
 const internalNotePatterns: Array<[RegExp, string]> = [
   [/\b(?:working assumptions?|should be (?:validated|confirmed)|to be (?:validated|confirmed)|needs? (?:verification|validation)|validate (?:this )?with the (?:brand|client|team))\b/i, "an internal caveat"],
   [/\b(?:TODO|TBD|FIXME)\b|lorem ipsum/i, "a placeholder marker"],
   [/\[(?:insert|placeholder|brand|todo|tbd|link|source|citation)[^\]]*\]/i, "a bracketed placeholder"],
   [/(?:^|\n)\s*(?:internal note|editor'?s note|note to (?:self|editor|client))\s*:/i, "an editor's note"],
-  [/\b(?:src|asset|claim|cal|hook|series|territory|visual|segment)-\d+\b/, "an internal ID"]
+  [/\b(?:src|asset|claim|cal|hook|series|territory|visual|segment)-\d+\b/, "an internal ID"],
+  // The reader supplied nothing: "the supplied description doesn't say…" is the writer talking to itself.
+  [/\b(?:supplied|provided) (?:product )?(?:description|information|sources?|materials?|documents?|details|brief)\b/i, "a remark about the supplied sources"],
+  [/\bkeep (?:the|this|that) claims? to\b|\bclaims? to what['’]s stated\b/i, "a note about the claims"]
 ];
 
 // Signs that internal working text leaked into client-facing copy.
@@ -169,6 +174,7 @@ export type EditorialIssue = {
     | "medium-format"
     | "format-mix"
     | "duplicate-opening"
+    | "repeated-sentence"
     | "instagram-format"
     | "carousel-structure"
     | "tiktok-format"
@@ -176,9 +182,26 @@ export type EditorialIssue = {
     | "video-duration"
     | "caption-length"
     | "visual-required"
-    | "voice-avoid-term";
+    | "voice-avoid-term"
+    // Set by the checking loop, not here: a claim fix left the post without its point.
+    | "thin-rewrite";
   message: string;
+  // A style issue: repaired once, but it doesn't fail the campaign if the repair leaves it.
+  soft?: true;
 };
+
+// Words a voice guide avoids are mostly style ("users", "seamless"): repaired once, then left, so a
+// leftover doesn't fail a paid order. A word that promises an outcome or denies risk stays hard.
+const PROMISE_OR_NO_RISK = /guarantee|risk[\s-]*free|\bno[\s-]+risk|zero[\s-]+risk|riskless|can['’]?t[\s-]+lose|cannot[\s-]+lose|sure[\s-]+thing|assured/i;
+
+// Style labels among the internal notes: awkward, not internal working text.
+const SOFT_NOTE_LABELS = new Set(["a remark about the supplied sources", "a note about the claims"]);
+
+// The issues that stop a campaign: all of them before the editorial repair, and afterwards only the
+// hard ones. A left-over style issue is logged instead.
+export function blockingIssues(issues: EditorialIssue[], afterRepair: boolean) {
+  return afterRepair ? issues.filter((issue) => !issue.soft) : issues;
+}
 
 const slopPatterns: Array<[RegExp, string]> = [
   [/\bin today'?s fast[- ]paced world\b/i, "generic fast-paced-world opening"],
@@ -190,7 +213,8 @@ const slopPatterns: Array<[RegExp, string]> = [
   [/\bnot just\b[\s\S]{0,100}\bbut\b/i, "formulaic not-just-but contrast"]
 ];
 
-function assetText(asset: ContentAsset) {
+// Everything a reader of the asset sees, one part per line.
+export function assetText(asset: ContentAsset) {
   return [
     asset.title,
     asset.copy,
@@ -320,7 +344,7 @@ export function inspectEditorialAssets(
       }
     }
     for (const label of findInternalNotes(text + "\n" + asset.cta)) {
-      issues.push({ assetId: asset.id, code: "internal-note", message: "Remove " + label + " from client-facing copy." });
+      issues.push({ assetId: asset.id, code: "internal-note", message: "Remove " + label + " from client-facing copy.", ...(SOFT_NOTE_LABELS.has(label) ? { soft: true as const } : {}) });
     }
 
     if (asset.platform === "X" && asset.contentFormat === "short-post" && asset.copy.length > 280) {
@@ -373,7 +397,12 @@ export function inspectEditorialAssets(
 
     issues.push(...visualPlatformIssues(asset));
     for (const term of avoidTerms.filter((item) => containsTerm(text, item))) {
-      issues.push({ assetId: asset.id, code: "voice-avoid-term", message: "Replace \"" + term + "\", which the brand voice guide avoids." });
+      issues.push({
+        assetId: asset.id,
+        code: "voice-avoid-term",
+        message: "Replace \"" + term + "\", which the brand voice guide avoids.",
+        ...(PROMISE_OR_NO_RISK.test(term) ? {} : { soft: true as const })
+      });
     }
 
     if (asset.platform === "Medium" && asset.contentFormat !== "article") {
@@ -411,6 +440,23 @@ export function inspectEditorialAssets(
       });
     } else {
       openingOwners.set(opening, asset.id);
+    }
+  }
+
+  // Two posts may share a line; a third that says it again repeats the campaign. Short lines, such
+  // as a call to action, may repeat.
+  const sentenceOwners = new Map<string, string[]>();
+  for (const asset of assets) {
+    const sentences = new Set(assetText(asset).replace(/https?:\/\/\S+/g, " ").split(/(?<=[.!?:])\s+|\n+/)
+      .map((sentence) => sentence.toLowerCase().replace(/[^a-z0-9$%]+/g, " ").trim())
+      .filter((sentence) => sentence.split(" ").length >= MIN_REPEATED_SENTENCE_WORDS));
+    for (const sentence of sentences) {
+      const owners = sentenceOwners.get(sentence) ?? [];
+      if (owners.length >= 2 && !owners.includes(asset.id)) {
+        issues.push({ assetId: asset.id, code: "repeated-sentence", message: "Says the same sentence as " + owners.join(" and ") + ": write this point in its own words.", soft: true });
+        continue;
+      }
+      sentenceOwners.set(sentence, [...owners, asset.id]);
     }
   }
 

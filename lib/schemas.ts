@@ -59,26 +59,33 @@ export const ProjectBriefSchema = z.object({
   postsPerWeek: z.number().int().min(1).max(20),
   teamSize: z.number().int().min(1).max(20),
   hoursPerWeek: z.number().int().min(1).max(80),
-  restrictions: z.string().optional().default("")
+  restrictions: z.string().optional().default(""),
+  // The customer's delivery preferences (counts, formats, grouping). Packs made before it have none.
+  deliveryNotes: z.string().optional().default("")
 });
 
 // What a user must supply. Discovery infers the remaining brand fields from the website.
+// The fee is fixed, so every field that reaches the model is bounded.
 export const BriefInputSchema = z.object({
-  website: z.string().trim().url(),
-  goal: z.string().trim().min(5),
-  brand: z.string().trim().default(""),
-  industry: z.string().trim().default(""),
-  audience: z.string().trim().default(""),
-  tone: z.string().trim().default(""),
-  docs: z.string().default(""),
-  competitors: z.array(z.string()).default([]),
+  website: z.string().trim().url().max(2000).refine((value) => /^https?:\/\//i.test(value), "must be an http(s) address"),
+  goal: z.string().trim().min(5).max(500),
+  brand: z.string().trim().max(120).default(""),
+  industry: z.string().trim().max(120).default(""),
+  audience: z.string().trim().max(300).default(""),
+  tone: z.string().trim().max(200).default(""),
+  // Source URLs, separated by spaces or commas.
+  docs: z.string().max(5000).default(""),
+  competitors: z.array(z.string().max(200)).max(10).default([]),
   platforms: z.array(PlatformSchema).min(1).default(["X", "LinkedIn"]),
   editorialProfile: EditorialProfileSchema.default("balanced"),
   durationDays: z.number().int().min(7).max(90).default(30),
   postsPerWeek: z.number().int().min(1).max(20).default(5),
   teamSize: z.number().int().min(1).max(20).default(1),
   hoursPerWeek: z.number().int().min(1).max(80).default(8),
-  restrictions: z.string().default(""),
+  restrictions: z.string().max(2000).default(""),
+  // Optional: how the customer wants the work delivered, e.g. "10 articles for X" or "10 image
+  // slides across 5 TikTok carousels". It steers the agent and the writer, never the rules.
+  deliveryNotes: z.string().trim().max(1000).default(""),
   // Files the user uploaded, already converted to text by Firecrawl.
   documents: z.array(z.object({
     title: z.string().trim().min(1).max(200),
@@ -391,7 +398,9 @@ export const ContentAssetSchema = z.object({
   slides: z.array(CarouselSlideSchema).default([]),
   // TikTok (or Reels) script; Flusso writes it, a person films it.
   videoScript: VideoScriptSchema.nullable().default(null),
-  visualBriefId: z.string().default("")
+  visualBriefId: z.string().default(""),
+  // The SHA-256 of the post's text when the second model last re-read it for missed claims.
+  rereadHash: z.string().optional()
 });
 
 export const EditorialMixItemSchema = z.object({
@@ -530,7 +539,17 @@ export const ClaimSchema = z.object({
   resolutionStatus: z.enum(["unresolved", "repaired"]).default("unresolved"),
   repairAction: z.enum(["removed", "replaced-with-supported"]).nullable().default(null),
   repairNote: z.string().default(""),
-  repairedAt: z.string().nullable().default(null)
+  repairedAt: z.string().nullable().default(null),
+  // The claim's earlier wording, oldest first. REPAIR replaced it, so no post should say it.
+  replacedTexts: z.array(z.string()).optional(),
+  // The correctness checks (spec §6.4). A second model from a different provider reads the claim
+  // against its quotes; a claim it does not agree with is unsupported.
+  secondOpinion: z.object({ agrees: z.boolean(), reason: z.string(), model: z.string() }).optional(),
+  // The cited source captured by the Internet Archive (null when that failed) and the SHA-256 of
+  // the normalised section holding the quote, so a reader can check the passage later.
+  archive: z.object({ snapshotUrl: z.string().nullable(), sectionHash: z.string() }).optional(),
+  // Who found the claim: the governance stage, or the check for statements it missed.
+  origin: z.enum(["governance", "missed-claim-check"]).optional()
 });
 
 export const ProofReportSchema = z.object({

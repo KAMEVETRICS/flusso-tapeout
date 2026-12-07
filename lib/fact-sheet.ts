@@ -10,7 +10,8 @@ export const REQUIRED_FACT_CATEGORIES: FactCategory[] = ["product", "audience", 
 const CATEGORY_ORDER: FactCategory[] = [...REQUIRED_FACT_CATEGORIES, "company"];
 const MAX_EXTRACTION_CHARS = 30_000;
 
-export type FactContext = { brand: string; industry: string; website: string };
+// goal: the campaign's goal, when discovery runs for one.
+export type FactContext = { brand: string; industry: string; website: string; goal?: string };
 
 export type GeneratedFact = {
   category: FactCategory;
@@ -196,6 +197,20 @@ export function gapPage(category: FactCategory, links: SiteLink[], website: stri
 
 // Web search for a category the site does not answer. Industry terms keep the search on the
 // brand's market rather than unrelated companies with a similar name.
+// Words that say what a goal does rather than what it is about.
+const GOAL_FILLER = new Set(["a", "an", "the", "and", "or", "of", "for", "to", "in", "on", "at", "by", "with", "about", "its", "it", "s", "our", "their", "your", "this", "that", "these", "those", "new", "newest", "latest", "feature", "features", "talk", "post", "posts", "campaign", "launch", "launches", "announce", "promote", "benefit", "benefits", "explain", "show", "how", "what", "why", "is", "are", "be", "will", "can"]);
+
+// The campaign's subject, searched with the brand and its industry so a shared name (Pacifica the
+// exchange, Pacifica the minivan) doesn't bring back someone else. Null when the goal names nothing
+// beyond the brand.
+export function subjectSearchQuery(context: FactContext): string | null {
+  const brandWords = new Set(context.brand.toLowerCase().split(/[^\p{L}\p{N}]+/u));
+  const words = (context.goal ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word && !GOAL_FILLER.has(word) && !brandWords.has(word));
+  const terms = [...new Set(words)].slice(0, 5);
+  return terms.length ? [context.brand, context.industry, ...terms].filter(Boolean).join(" ") : null;
+}
+
 export function gapSearchQuery(category: FactCategory, context: FactContext) {
   const subject = (context.brand + " " + context.industry).trim();
   const queries: Partial<Record<FactCategory, string>> = {
@@ -203,9 +218,9 @@ export function gapSearchQuery(category: FactCategory, context: FactContext) {
       ? subject + " similar organizations working on the same cause"
       : subject + " competitors and alternatives",
     proof: subject + " partners customers announcement",
-    pricing: context.brand + " pricing fees",
+    pricing: subject + " pricing fees",
     audience: subject + " use cases",
-    product: context.brand + " how it works"
+    product: subject + " how it works"
   };
   return queries[category] ?? null;
 }

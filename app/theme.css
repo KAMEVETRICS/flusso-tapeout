@@ -101,6 +101,16 @@ h3 {
   background: transparent;
 }
 
+/* The workbench's sign-in prompt, in place of Generate while signed out. */
+.sign-in-gate {
+  display: grid;
+  gap: 8px;
+}
+
+.sign-in-gate p {
+  margin: 0;
+}
+
 /* Surfaces */
 .pipeline-card,
 .artifact-card,
@@ -257,18 +267,6 @@ h3 {
   color: #fff;
 }
 
-.pill-ghost {
-  padding: 10px 22px;
-  border-color: rgb(255 255 255 / 0.85);
-  color: #fff;
-  font-size: 14px;
-}
-
-.pill-ghost:hover {
-  background: #fff;
-  color: var(--ink);
-}
-
 .hero-link {
   color: var(--ink);
   font-size: 15px;
@@ -353,7 +351,17 @@ h3 {
   font-weight: 750;
 }
 
+.engine-band-note {
+  max-width: 46ch;
+  margin: 0;
+  font-size: 14px;
+  opacity: 0.75;
+}
+
 .engine-row {
+  margin: 0;
+  padding: 0;
+  list-style: none;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 16px;
@@ -368,13 +376,6 @@ h3 {
   border: 1px solid rgb(255 255 255 / 0.22);
   border-radius: var(--radius-lg);
   color: #fff;
-  text-decoration: none;
-  transition: transform 180ms ease, border-color 180ms ease;
-}
-
-.engine-tile:hover {
-  transform: translateY(-3px);
-  border-color: rgb(255 255 255 / 0.6);
 }
 
 .engine-tile.featured {
@@ -422,21 +423,6 @@ h3 {
 .engine-detail {
   font-size: 13px;
   opacity: 0.85;
-}
-
-.engine-cta {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-top: auto;
-  padding-top: 12px;
-  border-top: 1px solid rgb(255 255 255 / 0.15);
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.engine-tile.featured .engine-cta {
-  border-top-color: rgb(11 11 15 / 0.12);
 }
 
 .tone-teal .engine-icon { color: #0f9d8c; }

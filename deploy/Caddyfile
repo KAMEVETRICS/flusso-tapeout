@@ -1,0 +1,31 @@
+# Flusso behind Caddy, with automatic TLS for PUBLIC_HOSTNAME (install-vps.sh fills it in).
+# /mcp goes to the MCP server for agents; everything else to the Next.js app. Both listen on localhost only.
+__PUBLIC_HOSTNAME__ {
+	encode zstd gzip
+
+	@upload path /api/documents
+	request_body @upload {
+		max_size 21MB
+	}
+	@notUpload not path /api/documents
+	request_body @notUpload {
+		max_size 2MB
+	}
+
+	handle /mcp* {
+		reverse_proxy 127.0.0.1:3108
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:3107
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Content-Security-Policy "frame-ancestors 'none'"
+		X-Frame-Options "DENY"
+		-Server
+	}
+}

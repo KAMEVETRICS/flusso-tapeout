@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
+import { requireCampaignAccess } from "@/lib/campaign-access";
 import { getCampaign } from "@/lib/campaign-store";
+import { errorResponse } from "@/lib/http";
 import {
   buildCampaignExport,
   type CampaignExportFormat
@@ -12,7 +14,7 @@ const supportedFormats = new Set<CampaignExportFormat>([
 ]);
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string; format: string }> }
 ) {
   try {
@@ -21,6 +23,7 @@ export async function GET(
       return NextResponse.json({ error: "Unsupported export format." }, { status: 404 });
     }
 
+    await requireCampaignAccess(request, id, "read");
     const campaign = await getCampaign(id);
     if (!campaign) {
       return NextResponse.json({ error: "Campaign not found." }, { status: 404 });
@@ -40,7 +43,6 @@ export async function GET(
       }
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unable to export campaign.";
-    return NextResponse.json({ error: message }, { status: 503 });
+    return errorResponse(error, "Unable to export campaign. Try again.");
   }
 }

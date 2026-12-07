@@ -13,5 +13,16 @@ Copy of HubSpot x MATG*
 *.tmp.mjs
 *.tmp.json
 
+# Campaigns written by quality runs (npm run quality:run)
+quality/runs/
+
 # Local working notes
 docs/hackathon/
+
+# Release tarballs from deploy/pack-release.sh
+flusso-release*.tar.gz
+# Local tools and run output kept out of the repo
+.claude/
+logs/runs/
+quality/runs/
+.superpowers/

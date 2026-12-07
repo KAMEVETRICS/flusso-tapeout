@@ -1,17 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight, Brain, Cpu, Database, Globe, SealCheck } from "@phosphor-icons/react";
+import { ArrowRight, Cpu, Database, ListChecks, Receipt, Scales, SealCheck } from "@phosphor-icons/react";
 
-// The studio's landing band: a gradient hero, then a dark strip of the engines behind the
-// evidence agent, each linking to the Evidence Console where they can be watched at work.
+// The studio's landing band: a gradient hero, then a dark strip that follows a campaign from brief
+// to receipt. Keep the claims here to what the receipt proves: the publisher's rule ran on the
+// measured checks, not that every claim is true.
 
-const ENGINES = [
-  { name: "Zetaris", role: "Data layer", stat: "3 sources", detail: "brand_evidence USL + live REST", Icon: Database, tone: "teal" },
-  { name: "World Model", role: "Meterless engine", stat: "Facts", detail: "Verified fact sheet with provenance", Icon: Globe, tone: "violet" },
-  { name: "H-MEM", role: "Meterless engine", stat: "Memory", detail: "Lessons from past campaigns", Icon: Brain, tone: "rose" },
-  { name: "Nightshift", role: "NVIDIA Nemotron", stat: "Reasoning", detail: "Nemotron 3 Ultra via Meterless", Icon: Cpu, tone: "lime" },
-  { name: "Verifier", role: "Code, not a model", stat: "Checks", detail: "Every citation, every number", Icon: SealCheck, tone: "amber" }
+const STEPS = [
+  { name: "Evidence agent", role: "Zetaris, World Model, H-MEM", stat: "Reads", detail: "Reads the brand's sources and past campaigns. Code accepts a decision only if its evidence holds.", Icon: Database, tone: "teal" },
+  { name: "Claim checks", role: "Quotes, numbers, a second model", stat: "Checks", detail: "Every claim needs a quote from a source, and its numbers have to match that quote.", Icon: ListChecks, tone: "violet" },
+  { name: "Publisher's rule", role: "Set once per publisher", stat: "Limits", detail: "How many unsupported, conflicting or time-sensitive claims it tolerates; which sources it wants.", Icon: Scales, tone: "rose" },
+  { name: "TapeOut circuit", role: "On X Layer", stat: "Decides", detail: "Runs once per check and answers publish, repair, strip or hold. A third failure holds it for good.", Icon: Cpu, tone: "lime" },
+  { name: "Public receipt", role: "X Layer DeWEB", stat: "Proof", detail: "Claims, quotes, every check and decision, and a SHA-256 of each post. Anyone can check it.", Icon: Receipt, tone: "amber" }
 ] as const;
 
 export function HomeHero() {
@@ -20,16 +21,15 @@ export function HomeHero() {
       <section className="hero-band" aria-labelledby="hero-title">
         <div className="hero-glow" aria-hidden="true" />
         <div className="hero-inner">
-          <p className="hero-kicker">— Evidence-first campaigns</p>
+          <p className="hero-kicker">— Content you can audit</p>
           <h1 id="hero-title" className="hero-title">
             <span className="hero-mark" aria-hidden="true" />
-            Campaigns That Check
-            <br />
-            Their Own <em>Claims</em>
+            Content <em>Engine</em>
           </h1>
           <p className="hero-lede">
-            Give Flusso a website and a goal. An evidence agent reads the brand&apos;s history through Zetaris, its facts and memory
-            through Meterless, reasons with NVIDIA Nemotron, and code verifies every decision before a word is written.
+            Give Flusso a website and a goal. It writes the campaign and backs each claim with a quote from a source. Then the
+            publisher&apos;s own rule, running as a TapeOut circuit on X Layer, decides what ships: publish, repair, strip or hold.
+            Approved campaigns get a public receipt you can check against the chain.
           </p>
           <div className="hero-actions">
             <button
@@ -39,7 +39,7 @@ export function HomeHero() {
             >
               Start a campaign <ArrowRight size={18} weight="bold" />
             </button>
-            <Link className="hero-link" href="/agent">Watch the agent reason — Console</Link>
+            <Link className="hero-link" href="/verify">Check a receipt</Link>
           </div>
         </div>
         <div className="hero-art" aria-hidden="true">
@@ -52,14 +52,12 @@ export function HomeHero() {
 
       <section className="engine-band" aria-labelledby="engine-title">
         <div className="engine-band-head">
-          <h2 id="engine-title">The Reasoning Stack</h2>
-          <Link className="pill-btn pill-ghost" href="/agent">
-            Open console <ArrowUpRight size={16} weight="bold" />
-          </Link>
+          <h2 id="engine-title">From Brief to Receipt</h2>
+          <p className="engine-band-note">A receipt proves the rule ran on these checks. It doesn&apos;t prove every claim is true.</p>
         </div>
-        <div className="engine-row">
-          {ENGINES.map(({ name, role, stat, detail, Icon, tone }, index) => (
-            <Link key={name} href="/agent" className={"engine-tile tone-" + tone + (index === 3 ? " featured" : "")}>
+        <ol className="engine-row">
+          {STEPS.map(({ name, role, stat, detail, Icon, tone }, index) => (
+            <li key={name} className={"engine-tile tone-" + tone + (index === 3 ? " featured" : "")}>
               <div className="engine-tile-top">
                 <span className="engine-icon"><Icon size={20} weight="fill" /></span>
                 <span className="engine-stat">{stat}</span>
@@ -67,10 +65,9 @@ export function HomeHero() {
               <strong>{name}</strong>
               <span className="engine-role">{role}</span>
               <span className="engine-detail">{detail}</span>
-              <span className="engine-cta">See it work <ArrowRight size={16} weight="bold" /></span>
-            </Link>
+            </li>
           ))}
-        </div>
+        </ol>
       </section>
     </>
   );

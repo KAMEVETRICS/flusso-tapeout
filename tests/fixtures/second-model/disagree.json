@@ -1,0 +1,9 @@
+{
+  "model": "anthropic/claude-sonnet-5.5",
+  "output": {
+    "opinions": [
+      { "claimId": "claim-1", "agrees": false, "reason": "The quote says the shoe uses sugarcane foam; it does not say the shoe is carbon neutral." },
+      { "claimId": "claim-2", "agrees": true, "reason": "The quote states the price directly." }
+    ]
+  }
+}

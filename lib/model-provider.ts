@@ -75,56 +75,66 @@ export function createMeterlessClient(env: Env = process.env) {
   });
 }
 
-export function isTextProviderConfigured() {
-  return isMeterlessConfigured() || isOpenRouterConfigured();
+// FLUSSO_TEXT_PROVIDER: "auto" (the default) prefers a configured Nightshift; "openrouter" never
+// uses Nightshift, even when its token file exists; "meterless" always does.
+function chosenTextProvider(env: Env): TextProvider["id"] {
+  const choice = env.FLUSSO_TEXT_PROVIDER?.trim().toLowerCase() || "auto";
+  if (choice === "openrouter" || choice === "meterless") return choice;
+  if (choice !== "auto") throw new Error("FLUSSO_TEXT_PROVIDER must be auto, openrouter or meterless, not \"" + choice + "\".");
+  return isMeterlessConfigured(env) ? "meterless" : "openrouter";
+}
+
+export function isTextProviderConfigured(env: Env = process.env) {
+  const choice = env.FLUSSO_TEXT_PROVIDER?.trim().toLowerCase() || "auto";
+  if (choice === "auto") return isMeterlessConfigured(env) || isOpenRouterConfigured(env);
+  return chosenTextProvider(env) === "meterless" ? isMeterlessConfigured(env) : isOpenRouterConfigured(env);
+}
+
+// The model that writes the campaign and its claims.
+function mainTextModel(env: Env) {
+  return chosenTextProvider(env) === "meterless" ? env.METERLESS_MODEL?.trim() || METERLESS_DEFAULT_MODEL : textModel(env);
+}
+
+function agentModel(env: Env) {
+  // Pinned to Nemotron 3 Ultra by default; on Nightshift, meterless/auto may route a step to a smaller model.
+  return (chosenTextProvider(env) === "meterless" ? env.METERLESS_AGENT_MODEL : env.FLUSSO_AGENT_MODEL)?.trim() || NEMOTRON_AGENT_MODEL;
+}
+
+// The models a run would use, without connecting: the writer, the planning agent and the second model.
+export function modelsInUse(env: Env = process.env) {
+  return { provider: chosenTextProvider(env), writer: mainTextModel(env), agent: agentModel(env), second: env.SECOND_MODEL?.trim() || "" };
 }
 
 export function textProvider(env: Env = process.env): TextProvider {
-  if (isMeterlessConfigured(env)) {
-    const model = env.METERLESS_MODEL?.trim() || METERLESS_DEFAULT_MODEL;
+  if (chosenTextProvider(env) === "meterless") {
     return {
       id: "meterless",
       label: "Meterless Nightshift",
       client: createMeterlessClient(env),
-      model,
-      // Pinned to Nemotron 3 Ultra, which Nightshift serves from NVIDIA's endpoints:
-      // meterless/auto may route a step to a smaller model.
-      agentModel: env.METERLESS_AGENT_MODEL?.trim() || NEMOTRON_AGENT_MODEL
+      model: mainTextModel(env),
+      agentModel: agentModel(env)
     };
   }
   return {
     id: "openrouter",
     label: "OpenRouter",
-    client: createOpenRouterClient(),
-    model: textModel(),
-    agentModel: env.FLUSSO_AGENT_MODEL?.trim() || NEMOTRON_AGENT_MODEL
+    client: createOpenRouterClient(env),
+    model: mainTextModel(env),
+    agentModel: agentModel(env)
   };
 }
 
-export type MeterlessStatus = { state: "online" | "unauthorized" | "offline"; models: string[]; detail: string };
+// "anthropic/claude-sonnet-5.5" -> "anthropic"; OpenRouter's "~" (latest) prefix doesn't count.
+const modelVendor = (model: string) => model.replace(/^~/, "").split("/")[0].trim().toLowerCase();
 
-// GET /v1/models decides the runtime's state: 401 or 403 is unauthorized, 200 with meterless ids
-// is online, and anything else (including an unreachable port) is offline.
-export async function probeMeterless(
-  env: Env = process.env,
-  fetchImpl: typeof fetch = fetch
-): Promise<MeterlessStatus> {
-  const baseUrl = normalizeMeterlessBaseUrl(env.METERLESS_BASE_URL || METERLESS_DEFAULT_BASE_URL);
-  try {
-    const response = await fetchImpl(baseUrl + "/models", {
-      headers: { Authorization: "Bearer " + meterlessToken(env), ...meterlessHeaders() },
-      signal: AbortSignal.timeout(10_000)
-    });
-    if (response.status === 401 || response.status === 403) {
-      return { state: "unauthorized", models: [], detail: "HTTP " + response.status };
-    }
-    if (!response.ok) return { state: "offline", models: [], detail: "HTTP " + response.status };
-    const body = await response.json() as { data?: Array<{ id?: unknown }> };
-    const models = (body.data ?? []).map((model) => String(model.id ?? "")).filter(Boolean);
-    return models.some((id) => id.startsWith("meterless/"))
-      ? { state: "online", models, detail: models.length + " routing modes" }
-      : { state: "offline", models, detail: "no meterless/* models listed" };
-  } catch (error) {
-    return { state: "offline", models: [], detail: error instanceof Error ? error.message : String(error) };
+// The second, independent model of the correctness checks (spec §6.5): SECOND_MODEL on OpenRouter,
+// from a different provider than the main model so the two don't share blind spots.
+export function secondModelProvider(env: Env = process.env): TextProvider {
+  const model = env.SECOND_MODEL?.trim();
+  if (!model) throw new Error("SECOND_MODEL is not set. Name an OpenRouter model from a different provider than the main model, such as anthropic/claude-sonnet-5.5.");
+  const main = mainTextModel(env);
+  if (modelVendor(model) === modelVendor(main)) {
+    throw new Error("SECOND_MODEL (" + model + ") must come from a different provider than the main model (" + main + ").");
   }
+  return { id: "openrouter", label: "OpenRouter (second opinion)", client: createOpenRouterClient(env), model, agentModel: model };
 }

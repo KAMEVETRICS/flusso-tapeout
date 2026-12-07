@@ -28,6 +28,7 @@ import {
   factGaps,
   gapPage,
   gapSearchQuery,
+  subjectSearchQuery,
   isFactSource,
   numberFacts,
   setAsideOwnRelations,
@@ -211,6 +212,17 @@ async function fetchForGaps(
     );
   }
 
+  // The campaign's own subject is searched once, outside the gap budget, after the gap searches so
+  // their source IDs stay the same.
+  const subjectQuery = subjectSearchQuery(context);
+  if (subjectQuery) {
+    fetches.push(
+      searchSourceDocuments(subjectQuery, context.website, GAP_SEARCH_RESULTS, fetchedAt, searchCount + 1)
+        .then((found) => ({ reason: "campaign subject", method: "web-search" as const, target: subjectQuery, sources: found.filter((source) => !source.url || !taken.has(pageKey(source.url))) }))
+        .catch((error: unknown) => ({ reason: "campaign subject", method: "web-search" as const, target: subjectQuery, sources: [], failure: error instanceof Error ? error.message : String(error) }))
+    );
+  }
+
   const contentSources = sources.filter(
     (source) => source.fetchStatus === "fetched" && ["website", "primary-doc", "search-result", "competitor"].includes(source.sourceType)
   ).length;
@@ -368,7 +380,7 @@ export async function discoverBrief(
   // Fail before paying for fact extraction when the brief cannot be completed.
   const draft = parseBrief(mergeInferredBrief(input, inferred).brief);
 
-  const context = { brand: draft.brand, industry: draft.industry, website: input.website };
+  const context = { brand: draft.brand, industry: draft.industry, website: input.website, goal: input.goal };
   // The voice guide is learned once per brand and reused; the first campaign builds it.
   const firstParty = initialSources.filter((source) => source.authority === "first-party" && source.fetchStatus === "fetched");
   const voicePromise: Promise<VoiceGuide | null> = memory?.voiceGuide

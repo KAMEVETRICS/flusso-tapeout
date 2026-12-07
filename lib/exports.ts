@@ -408,8 +408,11 @@ export function buildStrategyMarkdown(pack: DeliveryPack) {
   return lines.join("\n").trim() + "\n";
 }
 
+// A text cell starting with =, +, -, @, a tab or a carriage return would run as a formula in Excel or
+// Sheets; a leading ' keeps it text.
 function csvCell(value: string | number) {
-  return '"' + String(value).replace(/"/g, '""') + '"';
+  const text = typeof value === "string" && /^[=+\-@\t\r]/.test(value) ? "'" + value : String(value);
+  return '"' + text.replace(/"/g, '""') + '"';
 }
 
 export function buildCalendarCsv(pack: DeliveryPack) {

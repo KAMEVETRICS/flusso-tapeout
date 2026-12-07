@@ -1,0 +1,27 @@
+[Unit]
+Description=Flusso order worker (payment to receipt)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=flusso
+Group=flusso
+WorkingDirectory=/opt/flusso
+Environment=NODE_ENV=production
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+EnvironmentFile=/etc/flusso/flusso.env
+ExecStart=/usr/bin/env node --experimental-strip-types --no-warnings --import ./tests/resolve-ts.mjs scripts/worker.ts
+Restart=on-failure
+RestartSec=10
+# The worker finishes the order in hand before it stops; a campaign can take several minutes.
+KillSignal=SIGINT
+TimeoutStopSec=900
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

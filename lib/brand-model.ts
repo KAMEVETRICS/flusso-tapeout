@@ -85,22 +85,25 @@ export function learnFromCampaign(model: BrandModel, pack: DeliveryPack, learned
   };
 }
 
-export async function getBrandModel(domain: string): Promise<BrandModel | null> {
+// Brand memory is stored under a scope key: "<workspaceId>:<domain>" for workspace campaigns
+// (lib/accounts/scope.ts), or the bare domain for the unscoped interactive generator. The column is
+// still named domain.
+export async function getBrandModel(scopeKey: string): Promise<BrandModel | null> {
   await ensureCampaignSchema();
   const sql = getDatabase();
-  const rows = await sql`SELECT model FROM brand_models WHERE domain = ${domain} LIMIT 1` as Array<{ model: unknown }>;
+  const rows = await sql`SELECT model FROM brand_models WHERE domain = ${scopeKey} LIMIT 1` as Array<{ model: unknown }>;
   if (!rows[0]) return null;
   const stored = (typeof rows[0].model === "string" ? JSON.parse(rows[0].model) : rows[0].model) as BrandModel;
-  return { ...emptyBrandModel(domain), ...stored };
+  return { ...emptyBrandModel(stored.domain ?? scopeKey), ...stored };
 }
 
-export async function saveBrandModel(model: BrandModel) {
+export async function saveBrandModel(scopeKey: string, model: BrandModel) {
   await ensureCampaignSchema();
   const sql = getDatabase();
   const json = JSON.stringify(model);
   await sql`
     INSERT INTO brand_models (domain, model, updated_at)
-    VALUES (${model.domain}, ${json}::jsonb, now())
+    VALUES (${scopeKey}, ${json}::jsonb, now())
     ON CONFLICT (domain) DO UPDATE SET model = EXCLUDED.model, updated_at = now()
   `;
 }

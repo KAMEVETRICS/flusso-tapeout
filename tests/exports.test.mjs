@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildClientContentPack, buildStrategyMarkdown, sourceLinksForAsset } from "../lib/exports.ts";
+import { buildCalendarCsv, buildClientContentPack, buildStrategyMarkdown, sourceLinksForAsset } from "../lib/exports.ts";
 
 const asset = {
   id: "asset-1",
@@ -241,4 +241,15 @@ test("exports the strategy, fact sheet, and core messages", () => {
   assert.deepEqual(content.contentItems[0].assetIds, ["asset-1"]);
   assert.equal(content.assets[0].contentItemId, "item-1");
   assert.equal("sectionId" in content.factSheet.facts[0], false, "section IDs are internal");
+});
+
+// Hooks, goals and CTAs come from the brief or the model. A cell a spreadsheet would run as a
+// formula is written as text instead.
+test("the calendar CSV never hands a spreadsheet a formula", () => {
+  const item = { id: "cal-1", day: "Day 1", platform: "X", format: "post", audienceSegment: "", territory: "", series: "", episode: 1, hookId: "h1", hook: "=HYPERLINK(\"https://evil.example\",\"x\")", goal: "+1 signups", cta: "@SUM(A1)", platformFitReason: "-2 risk", sourcePack: ["\tsrc-1", "\rsrc-2"], productionTaskId: "Plain text" };
+  const [, row] = buildCalendarCsv({ calendar: [item] }).trim().split("\n");
+  for (const cell of ["\"'=HYPERLINK(\"\"https://evil.example\"\",\"\"x\"\")\"", "\"'+1 signups\"", "\"'@SUM(A1)\"", "\"'-2 risk\"", "\"'\tsrc-1 | \rsrc-2\"", "\"Plain text\""]) {
+    assert.ok(row.includes(cell), "missing " + JSON.stringify(cell) + " in " + JSON.stringify(row));
+  }
+  assert.ok(row.includes("\"Day 1\"") && row.includes("\"1\""), "other cells unchanged");
 });

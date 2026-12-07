@@ -105,6 +105,7 @@ test("the agent plans, queries Zetaris, verifies, and revises a rejected decisio
     provider: "test",
     brief: { brand: "Linear", goal: "Get product teams to adopt Asks for Slack requests", audience: "Product leads", platforms: ["LinkedIn"] },
     domain: "linear.app",
+    campaignIds: ["c-7", "c-8"],
     factSheet,
     sourceUrls: { "src-site": "https://linear.app/asks" }
   }, {
@@ -135,6 +136,8 @@ test("the agent plans, queries Zetaris, verifies, and revises a rejected decisio
   assert.deepEqual(plan.dataQuality[0], { rule: "claim_status_known", total: 10, valid: 9, invalid: 1 });
   // The USL is queried with the domain as a quoted literal.
   assert.ok(statements.some(({ sql }) => sql.includes("brand_evidence.claim_outcome") && sql.includes("c.domain = 'linear.app'")));
+  // ...and only over the campaigns the run was given (its workspace's own).
+  assert.ok(statements.some(({ sql }) => sql.includes("brand_evidence.claim_outcome") && sql.includes("campaign_id IN ('c-7', 'c-8')")));
   // The decide step saw the world facts and the Zetaris rows with their evidence IDs.
   const decideInput = seen.find((request) => request.step === "decide").input;
   assert.ok(decideInput.worldFacts.some((fact) => fact.id === "fact:fact-1"));

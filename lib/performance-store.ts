@@ -160,7 +160,9 @@ export async function savePerformanceRecord(
   return toRecord(rows[0]);
 }
 
-export async function getPerformanceContextForBrand(brand: string, goal: string): Promise<PerformanceContext> {
+// Measured performance of the brand's past campaigns in the same workspace (null: studio campaigns
+// only), so one workspace's numbers never steer another's campaigns.
+export async function getPerformanceContextForBrand(brand: string, goal: string, workspaceId: string | null): Promise<PerformanceContext> {
   await ensureCampaignSchema();
   const sql = getDatabase();
   const rows = await sql`
@@ -184,6 +186,7 @@ export async function getPerformanceContextForBrand(brand: string, goal: string)
     FROM content_performance AS p
     INNER JOIN campaign_runs AS run ON run.id = p.campaign_id
     WHERE lower(btrim(run.brand)) = lower(btrim(${brand}))
+      AND run.workspace_id IS NOT DISTINCT FROM ${workspaceId}::text
     ORDER BY p.updated_at DESC
   ` as PerformanceRow[];
 

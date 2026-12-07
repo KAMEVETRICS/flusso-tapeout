@@ -1,7 +1,9 @@
 import { Buffer } from "node:buffer";
 import { NextResponse } from "next/server";
 import { getCampaign, updateCampaignPack } from "@/lib/campaign-store";
-import { generateVisualImage } from "@/lib/image-provider";
+import { requireCampaignAccess } from "@/lib/campaign-access";
+import { errorResponse } from "@/lib/http";
+import { generateVisualImage, imageMimeType } from "@/lib/image-provider";
 import { DeliveryPackSchema, type DeliveryPack } from "@/lib/schemas";
 import { getCampaignVisual, saveCampaignVisual } from "@/lib/visual-store";
 import { blockingClaims } from "@/lib/visual-rendering";
@@ -19,29 +21,30 @@ function markVisualGenerated(pack: DeliveryPack, visualId: string) {
   });
 }
 
-export async function GET(_request: Request, context: RouteContext) {
+export async function GET(request: Request, context: RouteContext) {
   try {
     const { id, visualId } = await context.params;
+    await requireCampaignAccess(request, id, "read");
     const visual = await getCampaignVisual(id, visualId);
     if (!visual) return NextResponse.json({ error: "Visual not found." }, { status: 404 });
 
     const bytes = Uint8Array.from(Buffer.from(visual.imageBase64, "base64"));
     return new Response(bytes, {
       headers: {
-        "Content-Type": visual.mimeType,
+        "Content-Type": imageMimeType(visual.mimeType),
         "Content-Length": String(bytes.byteLength),
         "Cache-Control": "private, max-age=31536000, immutable"
       }
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unable to load visual.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return errorResponse(error, "Unable to load visual. Try again.");
   }
 }
 
-export async function POST(_request: Request, context: RouteContext) {
+export async function POST(request: Request, context: RouteContext) {
   try {
     const { id, visualId } = await context.params;
+    await requireCampaignAccess(request, id, "change");
     const campaign = await getCampaign(id);
     if (!campaign) return NextResponse.json({ error: "Campaign not found." }, { status: 404 });
 
@@ -81,7 +84,6 @@ export async function POST(_request: Request, context: RouteContext) {
       reused: false
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Unable to generate visual.";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return errorResponse(error, "Unable to generate visual. Try again.");
   }
 }

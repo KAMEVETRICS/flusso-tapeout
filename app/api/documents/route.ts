@@ -1,5 +1,6 @@
 ﻿import { NextResponse } from "next/server";
 import { firecrawlParse } from "@/lib/firecrawl";
+import { studioGate } from "@/lib/studio";
 
 export const maxDuration = 180;
 
@@ -9,6 +10,8 @@ const ACCEPTED = /\.(pdf|docx?|pptx?|odt|odp|rtf|xlsx?|csv|html?|epub)$/i;
 
 // Turns one uploaded file into text the next campaign can use as a user-supplied source.
 export async function POST(request: Request) {
+  const refused = await studioGate(request);
+  if (refused) return refused;
   try {
     const form = await request.formData();
     const file = form.get("file");

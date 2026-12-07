@@ -31,6 +31,13 @@ export function isEvidenceSource(source: SourceDocument) {
   );
 }
 
+// A claim whose text or evidence changed is checked again: its second opinion and archive record
+// belonged to the old version.
+export function withoutCorrectnessChecks(claim: Claim): Claim {
+  const { secondOpinion: _secondOpinion, archive: _archive, ...rest } = claim;
+  return rest;
+}
+
 export function summarizeProof(claims: Claim[]): ProofReport {
   const unresolved = claims.filter((claim) => claim.resolutionStatus === "unresolved");
   return {

@@ -12,20 +12,23 @@ const DEFAULT_TIMEOUT_MS = 300_000;
 // Sent with every request so usage is attributed to Flusso in the OpenRouter dashboard.
 const APP_TITLE = "Flusso";
 
-export function isOpenRouterConfigured() {
-  return Boolean(process.env.OPENROUTER_API_KEY?.trim());
+// Environment variables, passed in so tests can supply their own.
+type Env = Record<string, string | undefined>;
+
+export function isOpenRouterConfigured(env: Env = process.env) {
+  return Boolean(env.OPENROUTER_API_KEY?.trim());
 }
 
-export function openRouterApiKey() {
-  const key = process.env.OPENROUTER_API_KEY?.trim();
+export function openRouterApiKey(env: Env = process.env) {
+  const key = env.OPENROUTER_API_KEY?.trim();
   if (!key) {
     throw new Error("OPENROUTER_API_KEY is missing. Add it to .env.local and restart the server.");
   }
   return key;
 }
 
-export function textModel() {
-  return process.env.OPENROUTER_MODEL?.trim() || DEFAULT_TEXT_MODEL;
+export function textModel(env: Env = process.env) {
+  return env.OPENROUTER_MODEL?.trim() || DEFAULT_TEXT_MODEL;
 }
 
 export function imageModel() {
@@ -36,11 +39,11 @@ export function appHeaders() {
   return { "X-Title": APP_TITLE };
 }
 
-export function createOpenRouterClient() {
+export function createOpenRouterClient(env: Env = process.env) {
   return new OpenAI({
-    apiKey: openRouterApiKey(),
+    apiKey: openRouterApiKey(env),
     baseURL: OPENROUTER_BASE_URL,
-    timeout: Number(process.env.OPENROUTER_TIMEOUT_MS || DEFAULT_TIMEOUT_MS),
+    timeout: Number(env.OPENROUTER_TIMEOUT_MS || DEFAULT_TIMEOUT_MS),
     defaultHeaders: appHeaders()
   });
 }

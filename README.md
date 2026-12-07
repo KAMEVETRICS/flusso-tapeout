@@ -2,6 +2,8 @@
 
 Flusso is a content engine for content creators, content managers and marketers. Give it a website and a campaign goal, and it plans the strategy and audiences, builds a content calendar sized to the team's cadence, and writes platform-native posts for X, LinkedIn, Instagram, TikTok, newsletters and more, with visuals and a production plan. Every claim in the content carries a quote checked against its source, and teams track performance and export the pack.
 
+For **OKX X Layer TapeOut Accelerate** we made every campaign auditable: each publisher's content rule runs as a stateful TapeOut latch circuit on X Layer, the campaign is checked and repaired until the circuit approves or holds it, and every approved campaign gets a public receipt on X Layer DeWEB. Campaigns are paid per campaign in USD₮0 through x402, and agents can order them over MCP. The submission is described in [SUBMISSION.md](SUBMISSION.md), and the demo in [docs/demo-script.md](docs/demo-script.md). The live app is https://flusso.kongclaves.xyz.
+
 For the GenAI Works **Open Agent Hackathon 2026** (Wildcard [Tinkerer] track: an existing product, scored on what was built during the hackathon) we added an **evidence agent**. Before anything is written, it turns data, knowledge and memory into a few campaign decisions, and code verifies each one against the evidence it cites.
 
 - **Data:** Zetaris federates Flusso's campaign store (Neon Postgres), Hacker News and Wikimedia pageviews behind one unified semantic layer (USL). The agent queries it as a tool.
@@ -287,6 +289,20 @@ New test files:
   - Wikipedia title search.
 
 ## Pre-existing vs new work
+
+### TapeOut Accelerate
+
+The TapeOut event opened on 16 October 2026. Everything that existed before 25 November 2026 is pre-existing for TapeOut: the content engine below and the Open Agent evidence agent, which was built for that other hackathon and is declared as such.
+
+| | What | When |
+|---|---|---|
+| **Pre-existing (declared)** | Everything in the Open Agent table below: the content engine, the evidence agent, the Zetaris integration and the Meterless engines | Before 25 Nov |
+| **Third-party (declared)** | The TapeOut factory, processor and `SiteRegistry` contracts on X Layer; OKX's x402 facilitator; USD₮0 | Upstream |
+| **New for TapeOut** | Individual and Team accounts with wallet sign-in; brand and creator publishers; plain-English rules and presets; check-input encoding; the NAND compiler and simulator with latches; the Flusso processor and per-publisher circuits; the `SiteKeeper` and `SiteKeeperFactory` contracts (`chain/`); the autonomous REPAIR / STRIP / HOLD loop; numbers-against-quotes, second-model and missed-claim checks; source archiving; DeWEB receipts, `/verify` and the verifier; x402 payments with refunds; per-platform prices, the one-time publisher setup fee and delivery notes; the MCP server; Studio owners; the AWS production deployment with a self-hosted Zetaris; and the tests for all of it | 25 Nov to 7 Dec |
+
+[SUBMISSION.md](SUBMISSION.md#work-done-during-the-event) has the full list.
+
+### Open Agent Hackathon
 
 The build window opened on 22 October 2026, 00:00 UTC. Run `git log --since=2026-10-22` for the new commits.
 

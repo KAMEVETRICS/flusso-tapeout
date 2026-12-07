@@ -1,0 +1,7 @@
+{
+  "note": "A rule-from-English answer in the model's output shape (structured output of lib/rules/from-english.ts).",
+  "text": "no unsupported claims, up to two time-sensitive, old sources are fine",
+  "model": "openai/gpt-5.6-luna",
+  "output": { "maxUnsupported": "0", "maxConflicts": "0", "maxTimeSensitive": "2", "requirePrimary": true, "allowStale": true, "requireAgent": true },
+  "expected": { "maxUnsupported": 0, "maxConflicts": 0, "maxTimeSensitive": 2, "requirePrimary": true, "allowStale": true, "requireAgent": true }
+}
