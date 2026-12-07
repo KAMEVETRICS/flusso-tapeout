@@ -9,7 +9,7 @@
 | App | https://flusso.kongclaves.xyz |
 | Check a receipt | https://flusso.kongclaves.xyz/verify |
 | MCP server for agents | https://flusso.kongclaves.xyz/mcp (workspace API key; payments by x402) |
-| Code | https://github.com/KAMEVETRICS/flusso-open-agent-2026 |
+| Code | https://github.com/KAMEVETRICS/flusso-tapeout |
 | Demo video | _TODO: link_ |
 
 Sign in with any EVM wallet. A campaign is paid for in USD₮0 on X Layer before any work starts.
