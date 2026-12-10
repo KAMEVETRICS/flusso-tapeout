@@ -1,318 +1,196 @@
 # Flusso
 
-Flusso is a content engine for content creators, content managers and marketers. Give it a website and a campaign goal, and it plans the strategy and audiences, builds a content calendar sized to the team's cadence, and writes platform-native posts for X, LinkedIn, Instagram, TikTok, newsletters and more, with visuals and a production plan. Every claim in the content carries a quote checked against its source, and teams track performance and export the pack.
+**Content you can audit.** Flusso writes a brand's or creator's campaign from its own sources and checks every claim. The publisher's own rule then decides what ships. That rule runs as a TapeOut latch circuit on X Layer, and every approved campaign gets a public receipt on X Layer DeWEB that anyone can check against the chain.
 
-For **OKX X Layer TapeOut Accelerate** we made every campaign auditable: each publisher's content rule runs as a stateful TapeOut latch circuit on X Layer, the campaign is checked and repaired until the circuit approves or holds it, and every approved campaign gets a public receipt on X Layer DeWEB. Campaigns are paid per campaign in USD₮0 through x402, and agents can order them over MCP. The submission is described in [SUBMISSION.md](SUBMISSION.md), and the demo in [docs/demo-script.md](docs/demo-script.md). The live app is https://flusso.kongclaves.xyz.
+Give Flusso a website, a goal and the platforms you want. It plans the strategy and audiences and builds a content calendar. Then it writes platform-native posts for X, LinkedIn, Instagram, TikTok, newsletters and more, with visuals. Every claim carries a quote from a source, and its numbers must match that quote. You pay per campaign in USD₮0 before any work starts, and AI agents can order campaigns over MCP.
 
-For the GenAI Works **Open Agent Hackathon 2026** (Wildcard [Tinkerer] track: an existing product, scored on what was built during the hackathon) we added an **evidence agent**. Before anything is written, it turns data, knowledge and memory into a few campaign decisions, and code verifies each one against the evidence it cites.
-
-- **Data:** Zetaris federates Flusso's campaign store (Neon Postgres), Hacker News and Wikimedia pageviews behind one unified semantic layer (USL). The agent queries it as a tool.
-- **Knowledge:** the Meterless **World Model** engine holds the brand's verified fact sheet and the live signals, with provenance on every write.
-- **Memory:** the Meterless **H-MEM** engine remembers which claims failed for a brand, and why, across campaigns.
-- **Reasoning:** NVIDIA **Nemotron 3 Ultra**, served through **Meterless Nightshift**, plans which evidence to pull and proposes decisions. Deterministic code accepts or rejects each one.
-
-The 3 commands below run without any credentials. Each replays a real recorded run.
-
-```bash
-npm ci
-npm run agent:sample -- samples/allbirds-newsletter
-npm run agent:sample -- samples/linear-asks
-npm run agent:sample -- samples/wise-freelancers
-```
+| | |
+|---|---|
+| App | https://flusso.kongclaves.xyz |
+| Check a receipt | https://flusso.kongclaves.xyz/verify |
+| MCP server for agents | `https://flusso.kongclaves.xyz/mcp` (workspace API key; payments by x402) |
+| Submission | [SUBMISSION.md](SUBMISSION.md) for **OKX X Layer TapeOut Accelerate** |
+| Demo | [docs/demo-script.md](docs/demo-script.md) |
 
 ## Contents
 
+- [On X Layer mainnet](#on-x-layer-mainnet)
 - [How it works](#how-it-works)
-- [Setup](#setup)
-- [Usage](#usage)
-- [Sample inputs and outputs](#sample-inputs-and-outputs)
-- [Test campaigns](#test-campaigns)
-- [Sponsor technology](#sponsor-technology)
-- [Logs and traces](#logs-and-traces)
+- [Using Flusso](#using-flusso)
+- [Pricing](#pricing)
+- [Running it yourself](#running-it-yourself)
 - [Tests](#tests)
+- [Project layout](#project-layout)
 - [Dependencies](#dependencies)
+- [The evidence agent](#the-evidence-agent)
 - [Pre-existing vs new work](#pre-existing-vs-new-work)
+
+## On X Layer mainnet
+
+| What | Address or transaction |
+|---|---|
+| Flusso processor (#498, created with `createCPU` on the TapeOut factory) | `0xe4aF4902712bfDb157ed5ACFd70dA980d6e17B6d` |
+| `SiteKeeperFactory` (deploys one keeper per publisher) | `0x512933cf73728f912b98df5087955374bc40a4ec` |
+| First publisher's rule circuit: **#1 on processor #498** | [tape-out tx](https://www.oklink.com/xlayer/tx/0xe1e56f6899cca930d736da000e02b187dbd2d3bc382d2a7c0d5342c88b8c2738) |
+| That publisher's `SiteKeeper` | `0xf532bd118017aac7d4c590c799c03dc28117488c` |
+| First campaign check through the circuit | [`step()` tx](https://www.oklink.com/xlayer/tx/0xcf8106753448208e09a6b3be56529a0bae41d4053718f0871d6bbebb8b5bb12b) |
+
+That first paid campaign ran out of model credit mid-repair and was refunded in full ([refund tx](https://www.oklink.com/xlayer/tx/0x5e8063db241e338983135913f15b43e4f86afc0ca699cb1051b8afe75e957add)), so no mainnet DeWEB receipt exists yet. The demo shows the full loop on a fork of X Layer mainnet, labelled as such: REPAIR, STRIP, PUBLISH, a DeWEB receipt and `/verify`.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  subgraph Discovery["Discovery (pre-existing)"]
-    site[Website + goal] --> fc[Firecrawl reads pages]
-    fc --> facts[Verified fact sheet<br/>quotes checked against source sections]
-  end
-
-  subgraph Agent["Evidence agent (new)"]
-    direction TB
-    observe[Observe<br/>World Model ingest + H-MEM recall + Zetaris DQ rules]
-    plan[Plan<br/>Nemotron picks up to 6 evidence tools]
-    act[Act<br/>parameterised Zetaris queries]
-    decide[Decide<br/>Nemotron proposes decisions citing evidence IDs]
-    verify[Verify in code<br/>IDs exist, evidence fits the kind,<br/>every number is in the evidence]
-    revise[Revise once<br/>rejected decisions go back with reasons]
-    observe --> plan --> act --> decide --> verify --> revise --> verify
-  end
-
-  subgraph Zetaris["Zetaris (data layer)"]
-    usl[(brand_evidence USL<br/>campaign, claim_outcome,<br/>performance, evidence_section)]
-    neon[(Neon Postgres<br/>JDBC datasource + views)]
-    hn[Hacker News API<br/>REST tables]
-    wiki[Wikimedia API<br/>REST session tables]
-    neon --> usl
-  end
-
-  subgraph Pipeline["Campaign pipeline (pre-existing, now follows the decisions)"]
-    stages[Foundation, Architecture, Execution,<br/>Editorial, Governance, Verification, Images]
-  end
-
-  facts --> observe
-  act <--> usl
-  act <--> hn
-  act <--> wiki
-  verify --> stages
-  stages --> learn[H-MEM learns failed claims,<br/>outcome, and held decisions]
-  learn -.next campaign.-> observe
-  nightshift{{Meterless Nightshift<br/>to NVIDIA Nemotron}} -.-> plan
-  nightshift -.-> decide
-  nightshift -.-> stages
+  order[Website, goal, platforms<br/>from a person or an MCP agent] --> pay[Quote paid in USD₮0<br/>x402 via OKX's facilitator]
+  pay --> write[Evidence agent + campaign pipeline<br/>every claim needs a source quote]
+  write --> checks[Checks<br/>unsupported claims, conflicts, time-sensitive,<br/>primary source, stale sources, agent plan]
+  checks --> step{"Publisher's circuit<br/>SiteKeeper calls step()"}
+  step -- REPAIR --> repair[Rewrite failing claims] --> checks
+  step -- STRIP --> strip[Remove failing claims] --> checks
+  step -- PUBLISH --> receipt[Receipt on DeWEB<br/>SiteRegistry, SHA-256 per file]
+  step -- HOLD --> refund[Automatic refund]
+  receipt --> verify["/verify checks it against the chain"]
 ```
 
-1. **Observe.** The fact sheet goes into the World Model as facts about the brand entity, each with its source URL and section. H-MEM recalls memories about this brand that match the goal. Zetaris runs two data-quality rules on the USL, and the results become part of the plan.
-2. **Plan.** Nemotron sees the goal, the top world facts, the memories and a menu of 8 tools, then picks up to 6 tools and states a hypothesis. It never writes SQL.
-3. **Act.** Each tool is a fixed, parameterised Zetaris query ([lib/agent/evidence-tools.ts](lib/agent/evidence-tools.ts)). Live signals (Hacker News, Wikipedia) are registered as Zetaris REST session tables for the run, queried with SQL, then dropped. Signals also land in the World Model, with the Zetaris query ID as provenance. Every returned row gets an evidence ID such as `claim_risk#2`.
-4. **Decide.** Nemotron proposes up to 6 decisions: claim policy, evidence reuse, channel priority, angle, audience, or risk flag. Each must cite evidence IDs.
-5. **Verify.** [verifyDecision](lib/agent/reasoning-agent.ts) rejects a decision when:
-   - it cites an ID the agent never received;
-   - it lacks the right kind of evidence (a claim policy needs claim outcomes or memory, and a channel priority needs performance, audience, attention or memory);
-   - it states a number that appears nowhere in its cited evidence or the brief.
-6. **Revise once.** Rejected decisions go back to the model with the verifier's reasons. Their replacements are verified again, and anything still rejected stays rejected and visible.
-7. **Apply.** Accepted decisions are added to the shared context every campaign stage reads ([lib/agent/prompt.ts](lib/agent/prompt.ts)) and saved on the campaign as `agentPlan`. The app shows them in an **Evidence Agent** tab.
-8. **Learn.** After the campaign is saved, H-MEM stores its failed claims, its editorial and proof outcome, and the accepted decisions. Memories that fed an accepted decision get trust feedback in H-MEM's ledger.
+1. **A publisher sets its rule once.** A publisher is a brand or a creator in a workspace. Its rule says how many unsupported claims, source conflicts and time-sensitive claims it allows, and whether it requires a primary source, fresh sources and an agent plan. You can write the rule in plain English, pick the **strict** or **balanced** preset, or set the limits yourself. Flusso compiles it to NAND gates ([lib/circuit](lib/circuit)), checks it in a simulator, and tapes it out as the publisher's own circuit on the Flusso processor.
+2. **A customer orders a campaign.** The order is a website, a goal, platforms and optional delivery notes. The customer pays the quote in USD₮0 before any work starts ([lib/payments](lib/payments)).
+3. **Flusso writes it.** The evidence agent reads the brand's sources and past campaigns, and the six-stage pipeline writes the campaign. Then the checks run ([lib/loop](lib/loop)):
+   - every claim must quote a source, and the numbers in a claim must appear in its quote;
+   - a second model from another provider looks for claims the first one missed;
+   - sources are archived, so the receipt still points at what the claim was checked against.
+4. **The circuit decides, with no human in the loop.** The nine checks are the circuit's inputs: unsupported claims, source conflicts and time-sensitive claims take two bits each (0 to 3 or more), plus one bit each for a missing primary source, stale sources and a missing agent plan. Four latch bits count repair attempts, so the circuit is stateful. It answers PUBLISH, REPAIR (twice), STRIP, or HOLD for good on the third failure. Its outputs also say which group failed: claims, sources or the agent. Flusso calls `step()` once per check, through the publisher's `SiteKeeper` ([chain/contracts](chain/contracts)).
+5. **PUBLISH writes the receipt.** The keeper refuses to publish anything the circuit didn't approve. On PUBLISH it opens the circuit's DeWEB container and writes the receipt through `SiteRegistry`, with a SHA-256 for every file. It binds `<circuit>.2.498.tape`, served at `https://<circuit>-2-498.tapekit.org`. A sealing event lists every file and hash, so [/verify](https://flusso.kongclaves.xyz/verify) can tell a real Flusso receipt from a forgery ([lib/receipt](lib/receipt), [lib/verify](lib/verify)).
+6. **HOLD refunds the fee** from the operator wallet automatically.
 
-The loop is bounded: 6 tool calls, 1 revision round, 2 to 3 model calls per run, and a 60 to 120 s timeout per Zetaris query with 3 attempts on transient errors.
+A receipt proves the publisher's rule ran on these checks. It doesn't prove every claim is true, and the receipt says so.
 
-## Setup
+## Using Flusso
 
-Requirements: Node.js 22.6 or later (the tests and scripts use `--experimental-strip-types`), npm, and, for live runs, Docker Desktop with Zetaris plus Meterless Nightshift.
+**In the app** (https://flusso.kongclaves.xyz):
+
+1. **Sign in with any EVM wallet.** Choose an Individual or a Team account. Teams invite members and create API keys in **Settings**.
+2. **Add a publisher** in **Publishers**, as a brand or a creator. Set its rule in plain English or from a preset, and preview what the circuit would decide.
+3. **Start a campaign.** Enter the website, the goal, the platforms and any delivery notes. You see the price, and on a publisher's first campaign the one-time setup fee too. Pay in USD₮0 on X Layer.
+4. **Follow it in Campaigns.** Each check, each circuit decision and its transaction are listed. When it publishes, you get the deliverables and the receipt link. A held campaign shows its refund transaction.
+5. **Check any receipt** at `/verify`. Nobody needs to sign in for this.
+
+**Over MCP** (for AI agents): `POST https://flusso.kongclaves.xyz/mcp` with `Authorization: Bearer <workspace API key>`. The tools are `list_publishers`, `quote_campaign`, `create_campaign`, `get_campaign`, `get_deliverables`, `get_image` and `verify_receipt`. `quote_campaign` returns the price, split into the campaign part and any setup fee, together with the x402 payment requirements. The agent pays with x402 and then calls `create_campaign`. Nobody has to sign up.
+
+## Pricing
+
+Every campaign is paid before work starts, in USD₮0 through x402 ([config/pricing.ts](config/pricing.ts)):
+
+- **5 USD₮0 per platform**, and **7** for Instagram and TikTok, which are image-led;
+- a **one-time 10 USD₮0 setup fee** on a publisher's first campaign, which pays for its circuit and its receipt site on DeWEB.
+
+Flusso holds no balances and sells no subscriptions. A campaign the circuit holds is refunded automatically.
+
+## Running it yourself
+
+Requirements: Node.js 24 or later, npm, and a Postgres database (Neon in production). Live campaigns also need an OpenRouter key and a Firecrawl key. Chain features need an X Layer RPC and an operator wallet.
 
 ```bash
 npm ci
 cp .env.example .env.local      # PowerShell: Copy-Item .env.example .env.local
+npm run dev -- --port 3207      # the web app
+npm run worker                  # the order worker: settles payments, runs the loop, refunds
+npm run mcp                     # the MCP server (MCP_PORT)
 ```
 
-### Sample mode (no credentials, no network)
+[.env.example](.env.example) documents every variable. The groups:
 
-`npm run agent:sample -- <sample dir>`, or `SAMPLE_MODE=true` for the app. This replays the Zetaris rows and Nemotron replies recorded from a live run. The World Model, H-MEM and the verifier still run for real on that input.
+| Group | Variables |
+|---|---|
+| App and database | `PUBLIC_BASE_URL`, `DATABASE_URL`, `TEST_DATABASE_URL`, `FLUSSO_STUDIO` |
+| Models and sources | `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENROUTER_IMAGE_MODEL`, `SECOND_MODEL`, `FIRECRAWL_API_KEY`, optional `ARCHIVE_ACCESS_KEY` / `ARCHIVE_SECRET_KEY` |
+| X Layer | `XLAYER_RPC_URL`, `OPERATOR_PRIVATE_KEY`, `FLUSSO_PROCESSOR`, `FLUSSO_PROCESSOR_NUMBER`, `KEEPER_FACTORY`, `OKB_DAILY_CAP` |
+| Payments | `PAYMENTS_MODE` (`x402`, `transfer`, or `fake` for development only, refused in production), `OKX_API_KEY`, `OKX_SECRET_KEY`, `OKX_PASSPHRASE`, `USDT_FLOAT`, `COLD_ADDRESS` |
+| Operations | `ALERT_WEBHOOK_URL`, `OKB_MIN_BALANCE`, `MCP_PORT` |
+| Evidence agent | `ZETARIS_*`, `METERLESS_*`, `SAMPLE_MODE` (see [the evidence agent](#the-evidence-agent)) |
 
-### Live mode
+Keep the operator private key in `.env.local` for development, or in the server's env file in production. Never put it in the repository, on the command line or in logs.
 
-1. **Zetaris.** Run the local Zetaris instance (see [zetaris/getting-started](https://github.com/zetaris/getting-started)). Set `ZETARIS_REST_URL`, `ZETARIS_ORG_ID` and `ZETARIS_API_KEY` in `.env.local`. Then:
-   ```bash
-   npm run zetaris:setup              # dry run: prints every statement, credentials masked
-   npm run zetaris:setup -- --apply   # creates the datasource, views, USL, DQ rules, REST tables
-   npm run zetaris:explore            # exploratory queries, writes docs/zetaris/exploration.md
-   ```
-   The setup registers the Neon database from `DATABASE_URL` as a JDBC datasource. Use a read-only Neon role if you prefer.
-2. **Meterless Nightshift.** Install Nightshift for Windows (https://www.meterless.ai/windows.html). In **Setup → Providers → Cloud provider keys**, add your NVIDIA key (`nvapi-...`); in **Setup → Local models**, press **Start runtime**. Flusso reads the runtime token from `%LOCALAPPDATA%i.meterless.runtimeproxy-token` automatically, or from `METERLESS_RUNTIME_TOKEN` if you set it; the endpoint is `http://127.0.0.1:8088/v1`. When Nightshift is configured, Flusso sends every text model call to it. Without it, Flusso falls back to OpenRouter.
-3. **Neon and Firecrawl** (pre-existing): `DATABASE_URL` (a pooled Neon connection string) and `FIRECRAWL_API_KEY`. `OPENROUTER_API_KEY` is used for images, and for text only when Nightshift is not configured.
-4. Check readiness with `curl http://localhost:3207/api/health`. It reports `meterless` as online, unauthorized or offline, and whether Zetaris and OpenRouter are configured.
-
-## Usage
-
-**Evidence Console** (new, the best place to start): `npm run dev -- --port 3207`, then open http://localhost:3207/agent. Pick a brand, choose **Live** (Zetaris + Nightshift) or **Replay** (no credentials), and run. The page streams the agent's reasoning as it happens, counts what each engine contributed (Zetaris queries and rows, World Model facts, H-MEM recalls, and the Nemotron model that answered each call through Nightshift), shows the DQ results, and lists each decision as verified or rejected. Clicking an evidence ID opens the row, fact or memory behind it, with its Zetaris query ID or provenance. It is served by `POST /api/agent`, which streams the same trace records the JSONL logs hold.
-
-**Campaign studio** (pre-existing app, now with the agent step): open http://localhost:3207. Enter a website and a goal and start. The pipeline view shows the Evidence Agent card between Discovery and Foundation. The results open on the **Evidence Agent** tab, where each decision shows its status, evidence IDs and verifier notes.
-
-**Programmatic entry point** (JSON out, traces to stdout and `logs/`):
+**One-time chain setup.** This creates the Flusso processor on the TapeOut factory and deploys the `SiteKeeper` implementation and its factory. It skips whatever `FLUSSO_PROCESSOR` and `KEEPER_FACTORY` already name, and prints the env lines to add:
 
 ```bash
-npm run agent -- samples/linear-asks               # live: Zetaris + Nightshift
-npm run agent:sample -- samples/linear-asks        # replay, no credentials
-npm run agent -- samples/linear-asks --record      # live run saved as the new sample
+node --env-file-if-exists=.env.local --experimental-strip-types --no-warnings --import ./tests/resolve-ts.mjs scripts/chain-setup.ts
 ```
 
-A live CLI run plans from the latest fact sheet Flusso stored for that domain. The output goes to `output_examples/<sample>.json`:
+**Contracts.** The Solidity sources are in [chain/contracts](chain/contracts), with Hardhat tests in [chain/test](chain/test). Tests named `*.fork.test.js` run against a fork of X Layer mainnet:
 
-```json
-{
-  "run_id": "live-linear-asks-052dc325",
-  "status": "success",
-  "output": {
-    "provider": "Meterless Nightshift",
-    "models": ["nvidia/nemotron-3-ultra-550b-a55b"],
-    "decisions": [{ "id": "...", "kind": "channel_priority", "status": "accepted",
-                    "statement": "Prioritize LinkedIn for long-form posts that link to Linear blog articles that already attracted high Hacker News engagement ...",
-                    "evidenceIds": ["audience_signals#1", "audience_signals#2", "audience_signals#9"] }],
-    "dataQuality": [{ "rule": "campaign_has_domain", "total": 19, "valid": 16, "invalid": 3 }]
-  },
-  "trace_dir": "logs/runs/live-linear-asks-052dc325"
-}
+```bash
+cd chain && npm ci
+npx hardhat test                  # local tests
+FORK=1 npx hardhat test           # include the X Layer fork tests
+npm run chain:abis                # from the repo root: compile and export the ABIs to lib/chain
 ```
 
-On failure it prints a structured error (`{"status":"error","error":{"type":...,"message":...}}`) and exits 1.
-
-**HTTP.** `POST /api/generate` with a JSON brief streams server-sent events: `discovery`, `agent` (`running`, `done` with the plan, `skipped`, or `failed`), `stage`, `visuals`, and `complete`.
-
-## Sample inputs and outputs
-
-| Sample | Input | Accepted / rejected | One decision it reached |
-|---|---|---|---|
-| [allbirds-newsletter](samples/allbirds-newsletter/input.json) | allbirds.com: grow newsletter signups before a running shoe launch | 6 / 0 (4 revised) | Don't claim launch dates, prices or benchmarks for the new shoe: a time-bound claim failed verification in the last Allbirds campaign (`unsupported_claims#1`, `claim_risk#7`). H-MEM recalled 2 memories from that campaign. |
-| [linear-asks](samples/linear-asks/input.json) | linear.app: get product teams to adopt Linear Asks for Slack requests | 6 / 2 | Lead on LinkedIn with links to Linear posts that already drew Hacker News engagement (`audience_signals#1`, `#2`, `#9`) |
-| [wise-freelancers](samples/wise-freelancers/input.json) | wise.com: get freelancers paid internationally to open an account | 8 / 0 (2 revised) | Don't mention Wise Business cards to US freelancers: card deactivations are a live Hacker News thread (`audience_signals#3`) |
-
-All three were recorded live on 27 October 2026 through Meterless Nightshift, with every model request answered by `nvidia/nemotron-3-ultra-550b-a55b` (see `logs/telemetry.jsonl`), and Zetaris as the data layer. Full outputs are in [output_examples/](output_examples/): `<sample>.json` is the live recording and `<sample>.sample.json` is its replay. Rejections are kept and shown: on Linear, the verifier rejected a risk flag that stated numbers (5, 6) its evidence didn't contain, and an "open question" that cited no evidence.
-
-## Test campaigns
-
-Full campaigns run in the app during the build window, from website and goal to strategy, content calendar, platform-native posts, claim checks and editorial review. All are stored in the Neon campaign store and readable through the Zetaris `brand_evidence` USL.
-
-| Date (UTC) | Brand | Goal | Platforms | Posts | Calendar days | Claims checked / supported / unsupported | Editorial | Evidence agent | Model |
-|---|---|---|---|---|---|---|---|---|---|
-| 27 Oct 21:32 | Allbirds | Newsletter signups before a running shoe launch | Newsletter, X | 5 | 7 | 7 / 4 / 3 | 88 | 6 decisions | Nemotron 3 Ultra via Nightshift |
-| 27 Oct 08:41 | Allbirds | Newsletter signups before a running shoe launch | Newsletter, X | 5 | 7 | 30 / 11 / 0 | 94 | 5 decisions | gpt-5.6-luna via OpenRouter |
-| 27 Oct 06:07 | Linear | Adopt Linear Asks for Slack requests | LinkedIn, X | 8 | 14 | 29 / 21 / 0 | 94 | - | gpt-5.6-luna via OpenRouter |
-| 27 Oct 04:57 | Allbirds | Newsletter signups before a running shoe launch | Instagram, TikTok | 6 | 14 | 24 / 12 / 0 | 91 | - | gpt-5.6-luna via OpenRouter |
-| 27 Oct 04:49 | Allbirds | Newsletter signups before a running shoe launch | Instagram, TikTok | 6 | 14 | 24 / 13 / 0 | 91 | - | gpt-5.6-luna via OpenRouter |
-| 27 Oct 02:12 | Linear | Engineering managers start a Linear trial | LinkedIn, X | 8 | 14 | 28 / 16 / 0 | 92 | - | gpt-5.6-luna via OpenRouter |
-| 26 Oct 21:14 | Wise | Freelancers open a Wise account | LinkedIn, Medium | 6 | 14 | 24 / 6 / 0 | 93 | - | gpt-5.6-luna via OpenRouter |
-| 26 Oct 21:13 | charity: water | Recruit monthly donors to The Spring | LinkedIn, Newsletter | 6 | 14 | 23 / 8 / 0 | 93 | - | gpt-5.6-luna via OpenRouter |
-| 26 Oct 21:09 | Allbirds | Newsletter signups before a running shoe launch | Newsletter, X | 6 | 14 | 20 / 13 / 0 | 94 | - | gpt-5.6-luna via OpenRouter |
-| 26 Oct 08:03 | Doma | Onboard domain traders onchain | X, Discord | 5 | 7 | 22 / 4 / 2 | 91 | - | gpt-5.6-luna via OpenRouter |
-| 26 Oct 07:51 | Doma Protocol | Onboard domain traders onchain | X, Discord | 5 | 7 | 21 / 13 / 0 | 91 | - | gpt-5.6-luna via OpenRouter |
-| 25 Oct 22:57 | Doma | Onboard domain traders onchain | X, Discord | 5 | 7 | 22 / 4 / 2 | 91 | - | gpt-5.6-luna via OpenRouter |
-
-Claims that are neither supported nor unsupported are editorial framing or time-sensitive statements, which the proof report tracks separately. Unsupported claims are flagged in the proof report for review, not published silently.
-
-The most recent run is the full product on the sponsor stack: the evidence agent and all six writing stages ran on NVIDIA Nemotron 3 Ultra through Meterless Nightshift, in about 14 minutes. Its complete delivery pack (strategy, audience segments, calendar, posts, claims with their quotes, editorial report, and the agent's verified decisions) is in [output_examples/campaigns/allbirds-nightshift.json](output_examples/campaigns/allbirds-nightshift.json). Earlier runs used OpenRouter before Nightshift was set up, and the first evidence-agent run (27 Oct 08:41) predates the agent's move to Nightshift.
-
-## Sponsor technology
-
-### Zetaris: the agent's data layer
-
-Zetaris is where the agent gets every fact it reasons about that isn't on the brand's own pages. Details, DDL and reflections are in [docs/zetaris/README.md](docs/zetaris/README.md). Real query results are in [docs/zetaris/exploration.md](docs/zetaris/exploration.md).
-
-- **Three sources:**
-  - `flusso_neon`, a JDBC datasource over Neon with 4 datasource views that unpack the jsonb campaign packs at the source;
-  - Hacker News, as Lightning REST tables in `flusso_signals` and as per-run REST session tables;
-  - Wikimedia pageviews, as per-run REST session tables.
-- **USL:** `lightning.metastore.flusso.brand_evidence` with 4 tables (`campaign`, `claim_outcome`, `performance`, `evidence_section`), keyed on `campaign_id` and aligned on `domain`.
-- **Data quality:** `claim_status_known` and `campaign_has_domain`. The agent runs both at the start of every run. Live result on 27 October: 378 of 378 claims valid, and 3 of 19 campaigns lack a domain and stay out of every brand's evidence.
-- **Code:**
-  - REST client with retries: [lib/agent/zetaris.ts](lib/agent/zetaris.ts)
-  - objects: [lib/agent/zetaris-catalog.ts](lib/agent/zetaris-catalog.ts)
-  - tools: [lib/agent/evidence-tools.ts](lib/agent/evidence-tools.ts)
-  - setup and exploration: [scripts/zetaris-setup.mjs](scripts/zetaris-setup.mjs), [scripts/zetaris-explore.mjs](scripts/zetaris-explore.mjs)
-
-### Meterless: engines and Nightshift
-
-| Engine | Mounted at | What it does in Flusso | Feature it powers | Test |
-|---|---|---|---|---|
-| **World Model** | [lib/agent/world-state.ts](lib/agent/world-state.ts), using [vendor/meterless/world-model](vendor/meterless/world-model) | Ingests the verified fact sheet (first-party facts at 0.9 confidence, third-party at 0.7), competitor entities and relationships, and the live Zetaris signals, all with provenance. A context builder (spec section 8.2) ranks facts by the goal. | The evidence the planner sees, and the `fact:` and `audience_signals#` IDs decisions cite | [tests/meterless-engines.test.mjs](tests/meterless-engines.test.mjs) |
-| **H-MEM** | [lib/agent/brand-memory-engine.ts](lib/agent/brand-memory-engine.ts), using [vendor/meterless/hmem](vendor/meterless/hmem) | One tiered store per brand domain in `.flusso/hmem/<domain>`, with H-MEM's own `ledger.jsonl`. It learns failed claims, campaign outcomes and accepted decisions after each campaign, recalls them by goal before the next one, and gives cited memories trust feedback. | Memory across campaigns: the `mem-` IDs decisions cite | [tests/meterless-engines.test.mjs](tests/meterless-engines.test.mjs) |
-
-Both engines are Meterless's reference implementations (Apache-2.0, commit `1742dec`). The only changes: import specifiers are extensionless, and constructor parameter properties are written out, so Node's type stripping runs them. Neither engine calls a model. The agent passes its model in as a generator function ([lib/agent/generator.ts](lib/agent/generator.ts)), and sample mode swaps in a replay generator.
-
-**Nightshift** is the primary text provider ([lib/model-provider.ts](lib/model-provider.ts)), following the Meterless Runtime 0.90 contract:
-- the base URL is normalised to `<host>/v1`;
-- every request sends `Authorization: Bearer <runtime token>`, `meterless-app: flusso` and `meterless-scope: user`;
-- every request asks for `nvidia/nemotron-3-ultra-550b-a55b` by name (a routing mode such as `meterless/auto` can go in `METERLESS_MODEL` instead), at low reasoning effort;
-- the timeout is 10 minutes, since the largest campaign stage takes about 6.5 minutes on Nemotron 3 Ultra;
-- `GET /v1/models` decides online, unauthorized or offline.
-
-Every campaign stage and agent step goes through it when it is configured. The model that actually answered is read from each response and logged, so the logs prove which model handled it. A full Allbirds campaign has run this way end to end: six stages and five assets, all on Nemotron 3 Ultra through Nightshift.
-
-### NVIDIA
-
-The evidence agent's plan, decide and revise steps run on **NVIDIA Nemotron**. Every request logs its `answeredBy` model and a `nemotron: true|false` flag in `logs/telemetry.jsonl`. Through Nightshift the agent asks for `nvidia/nemotron-3-ultra-550b-a55b`, which Nightshift serves from NVIDIA's hosted endpoints with the key in its KEYS tab; `meterless/auto` alone routed a test request to the smaller Nemotron 3.5 Bolt. All 9 model requests in the committed live runs were answered by Nemotron 3 Ultra through Nightshift.
-
-We tried 4 Nemotron variants on the same decide input ([lib/agent/reasoning-agent.ts](lib/agent/reasoning-agent.ts) keeps the token budgets this produced):
-
-| Model and reasoning setting | Result on the decide step |
-|---|---|
-| Nemotron 3 Super, reasoning low | Thought past a 16k-token budget without answering |
-| Nemotron 3 Super, reasoning off | Valid answer in 9 s |
-| Nemotron 3.5 Lightning | Valid, but 43 s |
-| **Nemotron 3 Ultra, reasoning low** | **Valid in 15 s, with the most specific decisions. Default.** |
-
-### Cursor
-
-Not used. This project was built with Claude Code.
-
-### What was unique about our use
-
-- **Zetaris as an evidence ledger.** Every row the agent reads gets a citable ID, and code refuses any decision that cites a row the agent never received, or a number its rows don't contain. The USL's shared `domain` key and DQ rules make that evidence consistent across sources.
-- **The agent onboards live sources into Zetaris.** For each run it registers a REST session table for the brand, reads it with SQL, and drops it afterwards.
-- **Memory from governance, not chat.** H-MEM remembers which kinds of claims failed for a brand and why, plus which decisions held up, so the next campaign starts from that.
-- **The model is never the judge of its own evidence.** Nemotron plans and proposes, and deterministic code verifies.
-
-## Logs and traces
-
-Each run writes JSONL to `logs/` (all runs) and to `logs/runs/<run id>/` (one run), and prints a readable line per record to stdout.
-
-| File | Contents |
-|---|---|
-| `trace.jsonl` | Each step: H-MEM recall with scores, DQ results, the plan, each tool call and result, every Zetaris query with its SQL, verifier verdicts with reasons, retries and errors |
-| `telemetry.jsonl` | Zetaris query timings and row counts; per model request: provider, requested model, model that answered, Nemotron flag, tokens, duration |
-| `audit.jsonl` | Writes: World Model ingests, H-MEM memories written and feedback given, Zetaris objects created by setup (credentials masked) |
-| `provenance.jsonl` | Each accepted decision with its full evidence chain: World Model provenance, H-MEM provenance label, or Zetaris query ID |
-
-H-MEM keeps its own append-only ledger at `.flusso/hmem/<domain>/ledger.jsonl`. The World Model is rebuilt for each run from that run's fact sheet and signals, because fact IDs are unique only within one fact sheet; its audit trail goes to `logs/audit.jsonl`.
+**Production.** One Linux server runs the web app, the order worker, the MCP server and a daily operations job, behind Caddy with TLS. [deploy/README.md](deploy/README.md) covers packing a release, installing it, the checks to run before taking real payments, and updates.
 
 ## Tests
 
 ```bash
-npm test            # 132 tests, including the agent, engine, adapter, and sample-mode tests
-npx tsc --noEmit
-npx eslint .
+npm test            # 527 tests
+npm run typecheck
+npm run lint
 ```
 
-New test files:
-- [tests/evidence-agent.test.mjs](tests/evidence-agent.test.mjs): the verifier, the full loop with a fake Zetaris and a scripted model (including a revision), a failing tool, and session table cleanup.
-- [tests/meterless-engines.test.mjs](tests/meterless-engines.test.mjs): H-MEM learn and recall across process restarts, and World Model provenance and context ranking.
-- [tests/sponsor-adapters.test.mjs](tests/sponsor-adapters.test.mjs): the Zetaris REST contract and retries, the setup plan, Nightshift URL normalisation, provider choice and status probe, and record and replay.
-- [tests/sample-mode.test.mjs](tests/sample-mode.test.mjs): every sample replays with `fetch` stubbed to throw and reaches the recorded verdicts.
+The suite covers the rule compiler and simulator, check encoding, the repair loop, payments, refunds and pricing, receipts and the verifier, accounts and access, the MCP tools, and the evidence agent. Database tests run on PGlite, so they need no server. The contract tests live in [chain/test](chain/test) (see above).
+
+## Project layout
+
+| Path | What it holds |
+|---|---|
+| [app/](app) | Next.js pages and API routes: campaigns, publishers, settings, invites, `/verify` |
+| [lib/circuit](lib/circuit) | Rule limits and presets, check encoding, the NAND compiler and netlist |
+| [lib/rules](lib/rules) | Plain-English rules and decision previews |
+| [lib/loop](lib/loop) | The checks, number checks, second model, source archiving, and the REPAIR / STRIP loop |
+| [lib/chain](lib/chain) | X Layer clients, publisher onboarding, the keeper client, receipt publishing, the spend guard |
+| [lib/payments](lib/payments) | Quotes, x402 and the facilitator, orders, refunds, pricing |
+| [lib/jobs](lib/jobs) | The order queue and worker steps |
+| [lib/receipt](lib/receipt), [lib/verify](lib/verify) | Receipt rendering and hashing, and receipt verification against the chain |
+| [lib/accounts](lib/accounts), [lib/auth](lib/auth), [lib/publishers](lib/publishers) | Workspaces, wallet sign-in, publishers and access |
+| [mcp/](mcp) | The MCP server and its tools |
+| [chain/](chain) | `SiteKeeper` and `SiteKeeperFactory` contracts and their Hardhat tests |
+| [lib/agent](lib/agent) | The evidence agent |
+| [deploy/](deploy) | Production deployment |
 
 ## Dependencies
 
-- **Runtime:** Next.js 15, React 19, `openai` (the client for both Nightshift and OpenRouter), `zod`, `@neondatabase/serverless`, `@phosphor-icons/react`.
-- **Services:**
-  - Zetaris Lightning, running locally in Docker;
-  - Meterless Nightshift, with an NVIDIA API key in its Providers tab;
-  - Neon Postgres;
-  - Firecrawl;
-  - OpenRouter (images, and text when Nightshift is not configured).
-- **Vendored:** Meterless H-MEM and World Model reference engines ([vendor/meterless](vendor/meterless), Apache-2.0, see [vendor/meterless/LICENSE](vendor/meterless/LICENSE)). Neither has runtime dependencies.
-- **Public data:**
-  - Hacker News Search API by Algolia (public, no key);
-  - Wikimedia REST API pageviews (CC0 data, used with a descriptive User-Agent);
-  - Wikipedia title search.
+- **Runtime:** Next.js 15, React 19, `viem` (X Layer), `@modelcontextprotocol/sdk`, `openai` (the OpenRouter client), `zod`, `@neondatabase/serverless`, `@phosphor-icons/react`.
+- **Chain:** the TapeOut factory, processor and `SiteRegistry` contracts on X Layer; USD₮0; OKX's x402 facilitator; Hardhat for the contracts.
+- **Services:** Neon Postgres, OpenRouter (campaign models, the second model and images), Firecrawl, archive.org Save Page Now, and Zetaris for the evidence agent.
+- **Development:** TypeScript, ESLint, and PGlite for database tests.
+
+## The evidence agent
+
+Before anything is written, the evidence agent turns the brand's data, verified facts and past campaigns into a few campaign decisions: claim policy, evidence reuse, channel priority, angle, audience or a risk flag. Code then checks each decision against the evidence it cites ([lib/agent](lib/agent)).
+
+1. **Observe.** The brand's verified fact sheet goes into a world model, with each fact's source URL and section. A per-brand memory recalls which claims failed before, and why.
+2. **Plan and act.** The model picks up to 6 evidence tools. Each tool is a fixed, parameterised query over Flusso's campaign store and live signals (Hacker News, Wikipedia pageviews), run through Zetaris. The model never writes SQL. Every returned row gets an evidence ID such as `claim_risk#2`.
+3. **Decide and verify.** The model proposes decisions that cite evidence IDs. [verifyDecision](lib/agent/reasoning-agent.ts) rejects any decision that cites an ID the agent never received, lacks the right kind of evidence, or states a number that appears nowhere in its evidence or the brief. Rejected decisions go back once with the reasons.
+4. **Apply and learn.** Accepted decisions go into the context every campaign stage reads, and are saved on the campaign as `agentPlan`. A missing plan is one of the circuit's inputs. After the campaign, the memory stores its failed claims and outcome for next time.
+
+The loop is bounded: 6 tool calls, 1 revision round and 2 to 3 model calls per run.
+
+These commands replay recorded runs, with no credentials and no network:
+
+```bash
+npm run agent:sample -- samples/allbirds-newsletter
+npm run agent:sample -- samples/linear-asks
+npm run agent:sample -- samples/wise-freelancers
+```
+
+`npm run agent -- samples/<name>` runs one live; that needs Zetaris (`ZETARIS_*`) and a model key. Each run writes JSONL traces to `logs/`. The Zetaris setup is described in [docs/zetaris/README.md](docs/zetaris/README.md).
 
 ## Pre-existing vs new work
 
-### TapeOut Accelerate
-
-The TapeOut event opened on 16 October 2026. Everything that existed before 25 November 2026 is pre-existing for TapeOut: the content engine below and the Open Agent evidence agent, which was built for that other hackathon and is declared as such.
+The TapeOut event opened on 16 October 2026. Everything that existed before 25 November 2026 is pre-existing.
 
 | | What | When |
 |---|---|---|
-| **Pre-existing (declared)** | Everything in the Open Agent table below: the content engine, the evidence agent, the Zetaris integration and the Meterless engines | Before 25 Nov |
-| **Third-party (declared)** | The TapeOut factory, processor and `SiteRegistry` contracts on X Layer; OKX's x402 facilitator; USD₮0 | Upstream |
+| **Pre-existing (declared)** | Flusso's content engine: Firecrawl discovery, campaign strategy, the content calendar, the six-stage campaign pipeline, claim governance and the proof report, the Neon store, exports and the Next.js studio. Also the evidence agent, with its Zetaris integration and the vendored world-model and memory engines. | Before 25 Nov |
+| **Third-party (declared)** | The TapeOut factory, processor and `SiteRegistry` contracts on X Layer; OKX's x402 facilitator; USD₮0; the Meterless world-model and H-MEM reference engines ([vendor/meterless](vendor/meterless), Apache-2.0) | Upstream |
 | **New for TapeOut** | Individual and Team accounts with wallet sign-in; brand and creator publishers; plain-English rules and presets; check-input encoding; the NAND compiler and simulator with latches; the Flusso processor and per-publisher circuits; the `SiteKeeper` and `SiteKeeperFactory` contracts (`chain/`); the autonomous REPAIR / STRIP / HOLD loop; numbers-against-quotes, second-model and missed-claim checks; source archiving; DeWEB receipts, `/verify` and the verifier; x402 payments with refunds; per-platform prices, the one-time publisher setup fee and delivery notes; the MCP server; Studio owners; the AWS production deployment with a self-hosted Zetaris; and the tests for all of it | 25 Nov to 7 Dec |
 
 [SUBMISSION.md](SUBMISSION.md#work-done-during-the-event) has the full list.
-
-### Open Agent Hackathon
-
-The build window opened on 22 October 2026, 00:00 UTC. Run `git log --since=2026-10-22` for the new commits.
-
-| | What | When |
-|---|---|---|
-| **Pre-existing (declared)** | Flusso's core content engine: Firecrawl discovery, campaign strategy, the content calendar and scheduling, the six-stage campaign pipeline (Foundation to Verification), claim governance and the proof report, the Neon store, exports, and the Next.js UI. These are 37 commits, the last on 15 October 2026. | Before 22 Oct |
-| **Pre-existing data (declared)** | 8 of the campaigns in Neon, created 9 July to 15 October 2026. The agent reads their claim outcomes through Zetaris. Every later campaign, and every captured source section, is from the build window. | Before 22 Oct |
-| **Third-party (declared)** | Meterless reference engines (vendored, Apache-2.0); Zetaris REST contract and SQL syntax from zetaris/getting-started | Upstream |
-| **New, Phases 1 to 3** | Evidence-checked claims, heading-delimited source sections, the verified fact sheet with gap research, strategy statement and success criteria, the separate hook review, automatic images, the per-domain brand model, the voice guide, and document upload | 25 to 27 Oct |
-| **New, hackathon integration** | Everything under `lib/agent/`, `lib/model-provider.ts`, the Zetaris setup and objects, the Evidence Agent UI, the scripts, samples, tests and docs described in this README | 27 Oct |
-
-
-The pre-existing VPS deployment is described in [deploy/README.md](deploy/README.md).

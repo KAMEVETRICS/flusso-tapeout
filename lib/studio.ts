@@ -5,7 +5,7 @@ import { sessionWallet } from "./auth/session";
 type Env = Record<string, string | undefined>;
 
 // The free studio (the interactive generator, document uploads and the
-// campaign history kept from the earlier hackathon build) spends model, crawl and image money with
+// campaign history from the earlier studio build) spends model, crawl and image money with
 // no payment behind it, so production serves it only when FLUSSO_STUDIO=on. Paid campaigns never
 // need it.
 export function studioEnabled(env: Env = process.env): boolean {
